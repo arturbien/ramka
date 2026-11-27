@@ -46,7 +46,12 @@ function isScrollableOverflow(value: string): boolean {
  */
 function canScrollVertically(el: HTMLElement, deltaY: number): boolean {
   if (el.scrollHeight <= el.clientHeight) return false;
-  if (!isScrollableOverflow(getComputedStyle(el).overflowY)) return false;
+  const style = getComputedStyle(el);
+  if (!isScrollableOverflow(style.overflowY)) return false;
+  // A scroller that keeps its overscroll rubber-bands at its edge instead of
+  // chaining, so the pan never reaches the address bar. Canceling it there
+  // would freeze a vertical Slides track mid-bounce.
+  if (style.overscrollBehaviorY === 'contain' || style.overscrollBehaviorY === 'none') return true;
   if (deltaY > 0) return el.scrollTop > 0;
   return el.scrollTop < el.scrollHeight - el.clientHeight - 1;
 }

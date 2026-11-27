@@ -46,11 +46,12 @@ const SNAP_EASING_FALLBACK = 'cubic-bezier(0.33, 1, 0.68, 1)';
 const MAX_SNAP_VELOCITY = 2.5;
 const MIN_SCALE = 0.85;
 const VELOCITY_SAMPLES = 5;
-// A same-axis pull needs the track scrolled to its edge, not just the edge
-// slide active: mid-settle, the finger should scroll the gallery instead.
-// The slack lets a snap that parked a few px short (fractional slide sizes,
-// a gap that doesn't divide evenly) still count as the edge.
-const TRACK_EDGE_SLACK = 24;
+// A same-axis pull needs the track resting at its edge, not just the edge
+// slide active: a touch while the snap still settles belongs to the scroll.
+// The start edge rests at exactly 0; the end is measured against
+// `scrollHeight - clientHeight`, which rounds to whole pixels while the
+// scroll position can be fractional.
+const TRACK_END_SLACK = 1;
 
 /**
  * Interactive / opt-out targets that must not start a touch pull. Matches the
@@ -291,8 +292,8 @@ function usePullToDismiss({
       if (!viewport) return true;
       const position = readTrackScroll(viewport, track.flow);
       return overscrollsTrackStart(track.flow, signedDelta)
-        ? position <= TRACK_EDGE_SLACK
-        : position >= trackScrollMax(viewport, track.flow) - TRACK_EDGE_SLACK;
+        ? position <= 0
+        : position >= trackScrollMax(viewport, track.flow) - TRACK_END_SLACK;
     },
     [slidesViewportRef],
   );

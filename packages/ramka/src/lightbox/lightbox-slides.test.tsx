@@ -1110,8 +1110,32 @@ describe('Lightbox.Slides', () => {
         expect(content).not.toHaveAttribute('data-pulling');
         release(content, 200, 240);
 
-        viewport.scrollTop = 20;
+        viewport.scrollTop = 3;
         touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 240);
+
+        viewport.scrollTop = 0;
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('allows a subpixel shortfall at the end edge only', () => {
+        render(<GestureLightbox orientation="vertical" itemCount={4} />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 4, WIDTH, 'ttb');
+        swipeTo(viewport, 3, WIDTH, 'ttb');
+        endScroll(viewport);
+        const max = viewport.scrollTop;
+
+        viewport.scrollTop = max - 3;
+        touchDrag(screen.getByTestId('img-3'), content, 0, -20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 160);
+
+        viewport.scrollTop = max - 0.5;
+        touchDrag(screen.getByTestId('img-3'), content, 0, -20);
         expect(content).toHaveAttribute('data-pulling');
       });
 

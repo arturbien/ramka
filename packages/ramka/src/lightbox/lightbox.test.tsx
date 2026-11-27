@@ -4195,6 +4195,16 @@ describe('Lightbox', () => {
         expect(fireTouch(text, 'touchmove', 10, 130)).toBe(true);
       });
 
+      it('allows a vertical drag at the boundary of a scroller that contains its overscroll', () => {
+        renderChromeLightbox();
+        const panel = screen.getByTestId('panel');
+        makePanelScrollable(panel, 0);
+        panel.style.overscrollBehaviorY = 'contain';
+        const text = screen.getByTestId('panel-text');
+        fireTouch(text, 'touchstart', 10, 100);
+        expect(fireTouch(text, 'touchmove', 10, 130)).toBe(false);
+      });
+
       it('ignores multi-finger gestures (pinch guard owns them)', () => {
         renderChromeLightbox();
         const close = screen.getByTestId('close');
