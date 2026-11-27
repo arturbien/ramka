@@ -44,12 +44,17 @@ import {
 import {
   PULL_DAMP_TRAVEL_RATIO,
   PULL_DAMP_X_TRAVEL_RATIO,
+  canPullAlong,
+  computeAxisPullTransform,
   computePullTransform,
   computePullVelocity,
+  isPullModeAxis,
   resolveDragAxis,
+  resolvePullLockAxis,
   shouldDismissPull,
   springEasingLinear,
   wheelAxis,
+  type PullTrack,
 } from './pull-math';
 
 /** Parse a `linear(a, b, c, ...)` easing string into its numeric stops. */
@@ -183,25 +188,105 @@ describe('computePullTransform', () => {
 describe('computePullVelocity', () => {
   it('returns 0 with fewer than two samples', () => {
     expect(computePullVelocity([])).toBe(0);
-    expect(computePullVelocity([{ y: 10, t: 5 }])).toBe(0);
+    expect(computePullVelocity([{ position: 10, t: 5 }])).toBe(0);
   });
 
   it('returns 0 when the time delta is zero', () => {
-    expect(computePullVelocity([{ y: 0, t: 100 }, { y: 50, t: 100 }])).toBe(0);
+    expect(
+      computePullVelocity([
+        { position: 0, t: 100 },
+        { position: 50, t: 100 },
+      ]),
+    ).toBe(0);
   });
 
   it('computes px/s from the first and last sample', () => {
     // 100px over 200ms => 500 px/s
     const v = computePullVelocity([
-      { y: 0, t: 0 },
-      { y: 20, t: 50 },
-      { y: 100, t: 200 },
+      { position: 0, t: 0 },
+      { position: 20, t: 50 },
+      { position: 100, t: 200 },
     ]);
     expect(v).toBe(500);
   });
 
   it('is negative for upward motion', () => {
-    expect(computePullVelocity([{ y: 100, t: 0 }, { y: 0, t: 100 }])).toBe(-1000);
+    expect(
+      computePullVelocity([
+        { position: 100, t: 0 },
+        { position: 0, t: 100 },
+      ]),
+    ).toBe(-1000);
+  });
+});
+
+describe('computeAxisPullTransform', () => {
+  const DISMISS = 100;
+  const MIN_SCALE = 0.85;
+
+  it('matches computePullTransform for a vertical pull', () => {
+    expect(computeAxisPullTransform('vertical', 12, 80, DISMISS, MIN_SCALE)).toEqual(
+      computePullTransform(12, 80, DISMISS, MIN_SCALE),
+    );
+  });
+
+  it('swaps the travel and drift axes for a horizontal pull', () => {
+    const vertical = computePullTransform(12, 80, DISMISS, MIN_SCALE);
+    const horizontal = computeAxisPullTransform('horizontal', 80, 12, DISMISS, MIN_SCALE);
+    expect(horizontal).toEqual({ x: vertical.y, y: vertical.x, scale: vertical.scale, progress: vertical.progress });
+  });
+});
+
+describe('pull edge rule', () => {
+  const track = (flow: PullTrack['flow'], activeIndex: number, extra: Partial<PullTrack> = {}): PullTrack => ({
+    flow,
+    activeIndex,
+    itemCount: 3,
+    loop: false,
+    ...extra,
+  });
+
+  it('allows any pull without a track, or across it', () => {
+    expect(canPullAlong('vertical', 40, null)).toBe(true);
+    expect(canPullAlong('vertical', -40, track('ltr', 1))).toBe(true);
+    expect(canPullAlong('horizontal', 40, track('ttb', 1))).toBe(true);
+  });
+
+  it('allows a pull along the track only as overscroll past its edge slides', () => {
+    expect(canPullAlong('vertical', 40, track('ttb', 0))).toBe(true);
+    expect(canPullAlong('vertical', -40, track('ttb', 0))).toBe(false);
+    expect(canPullAlong('vertical', -40, track('ttb', 2))).toBe(true);
+    expect(canPullAlong('vertical', 40, track('ttb', 2))).toBe(false);
+    expect(canPullAlong('vertical', 40, track('ttb', 1))).toBe(false);
+    expect(canPullAlong('horizontal', 40, track('ltr', 0))).toBe(true);
+  });
+
+  it('mirrors the edges on an RTL track', () => {
+    expect(canPullAlong('horizontal', -40, track('rtl', 0))).toBe(true);
+    expect(canPullAlong('horizontal', 40, track('rtl', 0))).toBe(false);
+    expect(canPullAlong('horizontal', 40, track('rtl', 2))).toBe(true);
+  });
+
+  it('never pulls along a looping track, and always along a single slide', () => {
+    expect(canPullAlong('vertical', 40, track('ttb', 0, { loop: true }))).toBe(false);
+    expect(canPullAlong('vertical', -40, track('ttb', 0, { itemCount: 1, loop: true }))).toBe(true);
+  });
+
+  it('locks to the dominant axis the mode allows', () => {
+    expect(resolvePullLockAxis('vertical', 2, 3, 6, null)).toBe('pending');
+    expect(resolvePullLockAxis('vertical', 2, 20, 6, null)).toBe('vertical');
+    expect(resolvePullLockAxis('vertical', 20, 2, 6, null)).toBe('none');
+    expect(resolvePullLockAxis('horizontal', 20, 2, 6, null)).toBe('horizontal');
+    expect(resolvePullLockAxis('both', 20, 2, 6, null)).toBe('horizontal');
+    expect(isPullModeAxis('both', 'vertical')).toBe(true);
+    expect(isPullModeAxis('horizontal', 'vertical')).toBe(false);
+  });
+
+  it('falls back to the other axis when the track refuses the dominant one', () => {
+    expect(resolvePullLockAxis('both', 8, -20, 6, track('ttb', 1))).toBe('horizontal');
+    expect(resolvePullLockAxis('both', 3, -20, 6, track('ttb', 1))).toBe('none');
+    expect(resolvePullLockAxis('vertical', 2, -20, 6, track('ttb', 1))).toBe('none');
+    expect(resolvePullLockAxis('vertical', 2, 20, 6, track('ttb', 0))).toBe('vertical');
   });
 });
 
@@ -312,9 +397,7 @@ describe('isPerceptibleZoomSnapback', () => {
     // displayed zoom epsilon out of bounds (elasticClamp + round(…, 5)).
     // Native viewers pan silently here — no haptic.
     expect(isPerceptibleZoomSnapback(4.00001, 1, 4)).toBe(false);
-    expect(
-      isPerceptibleZoomSnapback(4 + 4 * ZOOM_SNAPBACK_HAPTIC_MIN_OVERSHOOT * 0.99, 1, 4),
-    ).toBe(false);
+    expect(isPerceptibleZoomSnapback(4 + 4 * ZOOM_SNAPBACK_HAPTIC_MIN_OVERSHOOT * 0.99, 1, 4)).toBe(false);
     expect(isPerceptibleZoomSnapback(0.999, 1, 4)).toBe(false);
   });
 
@@ -385,20 +468,15 @@ describe('rubberBandClamp', () => {
     const viewport = 400;
     const z1 = 1.5;
     const z2 = 3;
-    const screen1 =
-      rubberBandDistance(finger / z1, rubberBandPanDimension(viewport, z1)) * z1;
-    const screen2 =
-      rubberBandDistance(finger / z2, rubberBandPanDimension(viewport, z2)) * z2;
+    const screen1 = rubberBandDistance(finger / z1, rubberBandPanDimension(viewport, z1)) * z1;
+    const screen2 = rubberBandDistance(finger / z2, rubberBandPanDimension(viewport, z2)) * z2;
     expect(screen1).toBeCloseTo(screen2, 8);
   });
 });
 
 describe('rubberBandPanDimension', () => {
   it('scales viewport by the dimension factor and zoom', () => {
-    expect(rubberBandPanDimension(400, 2)).toBeCloseTo(
-      (400 * RUBBER_BAND_DIMENSION_FACTOR) / 2,
-      10,
-    );
+    expect(rubberBandPanDimension(400, 2)).toBeCloseTo((400 * RUBBER_BAND_DIMENSION_FACTOR) / 2, 10);
   });
 
   it('is 0 for non-positive inputs', () => {
@@ -718,10 +796,7 @@ describe('resolvePinchZoom', () => {
     });
     expect(next.engaged).toBe(true);
     expect(next.baselineDistance).toBe(80 + PINCH_ENGAGE_SPREAD_PAN);
-    expect(next.zoom).toBeCloseTo(
-      pinchZoom(2, 80 + PINCH_ENGAGE_SPREAD_PAN, 80 + PINCH_ENGAGE_SPREAD_PAN + 1),
-      5,
-    );
+    expect(next.zoom).toBeCloseTo(pinchZoom(2, 80 + PINCH_ENGAGE_SPREAD_PAN, 80 + PINCH_ENGAGE_SPREAD_PAN + 1), 5);
   });
 });
 
@@ -749,15 +824,16 @@ describe('computeMomentumTarget', () => {
 
   it('returns null with fewer than two samples', () => {
     expect(computeMomentumTarget([], 0, 0, 2, MULTIPLIER, THRESHOLD)).toBeNull();
-    expect(
-      computeMomentumTarget([{ x: 0, y: 0, t: 0 }], 0, 0, 2, MULTIPLIER, THRESHOLD),
-    ).toBeNull();
+    expect(computeMomentumTarget([{ x: 0, y: 0, t: 0 }], 0, 0, 2, MULTIPLIER, THRESHOLD)).toBeNull();
   });
 
   it('returns null when the time delta is non-positive', () => {
     expect(
       computeMomentumTarget(
-        [{ x: 0, y: 0, t: 100 }, { x: 50, y: 50, t: 100 }],
+        [
+          { x: 0, y: 0, t: 100 },
+          { x: 50, y: 50, t: 100 },
+        ],
         0,
         0,
         2,
@@ -771,7 +847,10 @@ describe('computeMomentumTarget', () => {
     // 1px over 1000ms => 1 px/s, well below threshold
     expect(
       computeMomentumTarget(
-        [{ x: 0, y: 0, t: 0 }, { x: 1, y: 0, t: 1000 }],
+        [
+          { x: 0, y: 0, t: 0 },
+          { x: 1, y: 0, t: 1000 },
+        ],
         0,
         0,
         2,
@@ -785,7 +864,10 @@ describe('computeMomentumTarget', () => {
     // 100px over 100ms => 1000 px/s on x. factor = 300/1000 = 0.3.
     // targetX = 0 + (1000 * 0.3) / 2 = 150
     const target = computeMomentumTarget(
-      [{ x: 0, y: 0, t: 0 }, { x: 100, y: 0, t: 100 }],
+      [
+        { x: 0, y: 0, t: 0 },
+        { x: 100, y: 0, t: 100 },
+      ],
       0,
       0,
       2,
@@ -799,7 +881,10 @@ describe('computeMomentumTarget', () => {
 
   it('adds the projection onto the current offset', () => {
     const target = computeMomentumTarget(
-      [{ x: 0, y: 0, t: 0 }, { x: 0, y: 100, t: 100 }],
+      [
+        { x: 0, y: 0, t: 0 },
+        { x: 0, y: 100, t: 100 },
+      ],
       10,
       20,
       1,
@@ -833,10 +918,7 @@ describe('stepPanPhysicsAxis', () => {
   const dt = 1 / 60;
 
   it('coasts inside bounds with friction (keeps momentum direction)', () => {
-    const a = stepPanPhysicsAxis(
-      { position: 0, velocity: 400, min: -100, max: 100, canCoast: true },
-      dt,
-    );
+    const a = stepPanPhysicsAxis({ position: 0, velocity: 400, min: -100, max: 100, canCoast: true }, dt);
     expect(a.position).toBeGreaterThan(0);
     expect(a.velocity).toBeGreaterThan(0);
     expect(a.velocity).toBeLessThan(400);
@@ -885,10 +967,7 @@ describe('stepPanPhysicsAxis', () => {
   });
 
   it('does not coast a locked axis that is already at rest', () => {
-    const step = stepPanPhysicsAxis(
-      { position: 0, velocity: 500, min: 0, max: 0, canCoast: false },
-      dt,
-    );
+    const step = stepPanPhysicsAxis({ position: 0, velocity: 500, min: 0, max: 0, canCoast: false }, dt);
     expect(step.position).toBe(0);
     expect(step.velocity).toBe(0);
     expect(step.settled).toBe(true);
@@ -1121,10 +1200,7 @@ describe('bakeSettlePath', () => {
     // Duration covers the whole trajectory: one extra interval carries the
     // final keyframe onto the rest pose.
     expect(baked!.durationMs).toBeGreaterThan(0);
-    expect(baked!.offsets[baked!.offsets.length - 1]!).toBeCloseTo(
-      1 - (1000 / 60) / baked!.durationMs,
-      5,
-    );
+    expect(baked!.offsets[baked!.offsets.length - 1]!).toBeCloseTo(1 - 1000 / 60 / baked!.durationMs, 5);
   });
 
   it('decimates long coasts to a bounded keyframe budget with true timing', () => {
@@ -1170,9 +1246,7 @@ describe('bakeDiscreteZoomPath', () => {
   const durationMs = 300;
 
   it('returns null for a degenerate zero zoom delta', () => {
-    expect(
-      bakeDiscreteZoomPath({ from: { zoom: 2, ...rest }, to: { zoom: 2, ...rest }, durationMs }),
-    ).toBeNull();
+    expect(bakeDiscreteZoomPath({ from: { zoom: 2, ...rest }, to: { zoom: 2, ...rest }, durationMs })).toBeNull();
     // Even with carried velocity — pure-offset moves fall back to the tween.
     expect(
       bakeDiscreteZoomPath({

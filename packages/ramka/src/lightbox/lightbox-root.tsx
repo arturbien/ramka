@@ -54,7 +54,7 @@ import { scheduleWarmUp } from './schedule-warm-up';
 import { DEFAULT_DECODE_MAX_WAIT, isLowEndDevice, supportsViewTransitions } from './vt-constants';
 import type { LightboxViewTransitionPreset } from './vt-timing';
 import type { ViewTransitionMorph, ViewTransitionMorphConfig } from './use-view-transition-morph';
-import type { TextDirection } from './lightbox-direction';
+import type { LightboxOrientation, TextDirection } from './lightbox-direction';
 
 interface LightboxRootProps<Payload = unknown> {
   /**
@@ -132,6 +132,18 @@ interface LightboxRootProps<Payload = unknown> {
    * @default 'ltr' (behavior); no `dir` attribute is written when omitted
    */
   dir?: TextDirection;
+  /**
+   * The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top
+   * to bottom (a Reels / Shorts style feed): swipes, the wheel and Page Up /
+   * Page Down move between slides, and the thumbnail strip follows the
+   * vertical scroll. Reading direction doesn't mirror a vertical track.
+   *
+   * Pull-to-dismiss along the same axis only starts at the first or last
+   * slide, so a swipe is never mistaken for a pull; see `Lightbox.Content`
+   * `pullToClose`.
+   * @default 'horizontal'
+   */
+  orientation?: LightboxOrientation;
   /**
    * Morph between trigger and lightbox item via the View Transitions API.
    * On by default: clicking a trigger morphs into the fullscreen item, and
@@ -354,6 +366,7 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
     itemIds,
     loop = false,
     dir: dirProp,
+    orientation = 'horizontal',
     viewTransition = true,
     scrollTriggerIntoView = null,
     morphTo = 'active',
@@ -1783,6 +1796,7 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
       direction,
       dir,
       dirAttribute: dirProp,
+      orientation,
       setActiveIndex,
       navigationLockedRef,
       itemCount: effectiveItemCount,
@@ -1810,6 +1824,7 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
       direction,
       dir,
       dirProp,
+      orientation,
       setActiveIndex,
       effectiveItemCount,
       registerItem,

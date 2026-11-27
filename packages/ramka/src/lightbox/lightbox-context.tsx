@@ -14,7 +14,7 @@ import type { LightboxHandleHost, LightboxHandleTriggerRegistration } from './li
 import type { SlidesGeometry } from './lightbox-slides-geometry';
 import type { InitializedRef } from '../react-compat';
 import type { LightboxViewTransitionPreset } from './vt-timing';
-import type { TextDirection } from './lightbox-direction';
+import type { LightboxOrientation, TextDirection } from './lightbox-direction';
 
 type NavigationSource = 'trigger' | 'keyboard' | 'thumbnail' | 'button' | 'scroll' | 'imperative';
 
@@ -100,6 +100,8 @@ interface LightboxStateSlice {
    * an inherited `direction` still reaches the lightbox.
    */
   dirAttribute?: TextDirection;
+  /** The `orientation` prop on `Lightbox.Root`: the axis Slides scroll along. */
+  orientation: LightboxOrientation;
   setActiveIndex: (index: number, source: NavigationSource) => void;
   /**
    * Set by a scroller (e.g. `Lightbox.Slides`) while a *user* scroll/fling is in

@@ -97,6 +97,12 @@ export const lightboxExamples: ExampleLink[] = [
     description: 'Movie posters morph into a fullscreen <video> that auto-plays on becoming active.',
   },
   {
+    slug: 'reels',
+    title: 'Reels',
+    description:
+      'A vertical video feed: orientation="vertical" stacks the slides in a column you swipe up and down, and pullToClose="both" closes on a sideways pull from any reel or a vertical pull past the first or last.',
+  },
+  {
     slug: '3d-models',
     title: '3D models',
     description:

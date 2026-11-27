@@ -25,7 +25,7 @@ import {
   trackTransform,
   trackTransformKeyframes,
 } from './lightbox-thumbnail-strip-geometry';
-import { inlineTrackTranslateX, readInlineScroll } from './lightbox-direction';
+import { inlineTrackTranslateX, readTrackScroll, trackFlow } from './lightbox-direction';
 import { mergeProps } from '../render/merge-props';
 import { useRender } from '../render/use-render';
 
@@ -76,14 +76,7 @@ const thumbnailStripStateAttributesMapping = {
  */
 const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnailStripProps>(
   function LightboxThumbnailStrip(props, forwardedRef) {
-    const {
-      render,
-      children,
-      scrubOnSelect = true,
-      wrapSelectCommit,
-      style,
-      ...elementProps
-    } = props;
+    const { render, children, scrubOnSelect = true, wrapSelectCommit, style, ...elementProps } = props;
 
     const {
       slidesViewportRef,
@@ -96,7 +89,9 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
       thumbnailStripSelectRef,
       dialogElementRef,
       dir,
+      orientation,
     } = useLightboxContext();
+    const slidesFlow = trackFlow(orientation, dir);
 
     const rootRef = React.useRef<HTMLElement | null>(null);
     const trackRef = React.useRef<HTMLElement | null>(null);
@@ -194,10 +189,7 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
       }
 
       const endTravel = travels[travels.length - 1] ?? 0;
-      track.style.setProperty(
-        LightboxThumbnailStripCssVars.travel,
-        `${inlineTrackTranslateX(endTravel, dir)}px`,
-      );
+      track.style.setProperty(LightboxThumbnailStripCssVars.travel, `${inlineTrackTranslateX(endTravel, dir)}px`);
       return travelsChanged;
     }, [dir]);
 
@@ -208,10 +200,10 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
       if (!track || !slides) return;
 
       const geometry = slidesGeometryRef.current;
-      const t = slidesScrollProgressAt(readInlineScroll(slides, dir), geometry);
+      const t = slidesScrollProgressAt(readTrackScroll(slides, slidesFlow), geometry);
       const travel = thumbTravelAtProgress(thumbTravelsRef.current, t);
       track.style.transform = trackTransform(travel, dir);
-    }, [slidesViewportRef, slidesGeometryRef, dir]);
+    }, [slidesViewportRef, slidesGeometryRef, dir, slidesFlow]);
 
     const scheduleSync = React.useCallback(() => {
       if (rafRef.current !== 0) return;
@@ -229,75 +221,81 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
      * scrub — the whole strip flashes to the destination, then the scrub restarts.
      * On scrub end we rebuild underneath the still-filling scrub, then drop it.
      */
-    const startLinkAnimation = React.useCallback((force = false) => {
-      const track = trackRef.current;
-      const slides = slidesViewportRef.current;
-      const ScrollTimeline = getScrollTimelineConstructor();
-      const geometry = slidesGeometryRef.current;
-      // While the active slide is zoomed the scaled media extends the Slides
-      // scroller's scrollable overflow (`Lightbox.Zoom` never clips), and a
-      // ScrollTimeline maps progress over that *whole* range — the grown
-      // `scrollWidth` re-maps the unchanged scrollLeft to a smaller progress
-      // and the track drifts as if the user were scrolling. Snap positions do
-      // not move, so fall back to the measured JS mirror until zoom rests
-      // (see the `data-zoomed` observer below, which re-arms on unzoom).
-      if (zoomedRef.current) {
-        usesScrollTimelineRef.current = false;
-        return false;
-      }
-      // ScrollTimeline progress is linear in scroll distance; variable-width
-      // (snug) tracks need index-linear JS sync via slidesScrollProgress.
-      if (!track || !slides || !ScrollTimeline || !slidesGeometryIsUniform(geometry)) {
-        usesScrollTimelineRef.current = false;
-        return false;
-      }
+    const startLinkAnimation = React.useCallback(
+      (force = false) => {
+        const track = trackRef.current;
+        const slides = slidesViewportRef.current;
+        const ScrollTimeline = getScrollTimelineConstructor();
+        const geometry = slidesGeometryRef.current;
+        // While the active slide is zoomed the scaled media extends the Slides
+        // scroller's scrollable overflow (`Lightbox.Zoom` never clips), and a
+        // ScrollTimeline maps progress over that *whole* range — the grown
+        // `scrollWidth` re-maps the unchanged scrollLeft to a smaller progress
+        // and the track drifts as if the user were scrolling. Snap positions do
+        // not move, so fall back to the measured JS mirror until zoom rests
+        // (see the `data-zoomed` observer below, which re-arms on unzoom).
+        if (zoomedRef.current) {
+          usesScrollTimelineRef.current = false;
+          return false;
+        }
+        // ScrollTimeline progress is linear in scroll distance; variable-width
+        // (snug) tracks need index-linear JS sync via slidesScrollProgress.
+        if (!track || !slides || !ScrollTimeline || !slidesGeometryIsUniform(geometry)) {
+          usesScrollTimelineRef.current = false;
+          return false;
+        }
 
-      const travels = thumbTravelsRef.current;
-      if (travels.length === 0) {
-        usesScrollTimelineRef.current = false;
-        return false;
-      }
+        const travels = thumbTravelsRef.current;
+        if (travels.length === 0) {
+          usesScrollTimelineRef.current = false;
+          return false;
+        }
 
-      // Resize often only changes midline padding — keep the live ST effect.
-      if (
-        !force &&
-        usesScrollTimelineRef.current &&
-        linkAnimRef.current != null &&
-        linkAnimRef.current.playState !== 'idle'
-      ) {
+        // Resize often only changes midline padding — keep the live ST effect.
+        if (
+          !force &&
+          usesScrollTimelineRef.current &&
+          linkAnimRef.current != null &&
+          linkAnimRef.current.playState !== 'idle'
+        ) {
+          return true;
+        }
+
+        const keepPaused = scrubAnimRef.current != null || linkAnimRef.current?.playState === 'paused';
+
+        // Pin the live translate before cancel — covers the gap until the new
+        // effect is on the stack (scrub fill:forwards may already own transform).
+        const pinnedX = readComputedTranslateX(track);
+        track.style.transform = `translate3d(${pinnedX}px, 0, 0)`;
+
+        linkAnimRef.current?.cancel();
+        linkAnimRef.current = null;
+        track.style.removeProperty('animation');
+
+        // `inline`, not `x`: progress must run from the inline-start edge so it
+        // stays index-aligned under RTL. Identical to `x` in LTR horizontal-tb.
+        // A vertical track scrolls on the block axis.
+        const timeline = new ScrollTimeline({
+          source: slides,
+          axis: slidesFlow === 'ttb' ? 'block' : 'inline',
+        });
+        const effect = new KeyframeEffect(
+          track,
+          trackTransformKeyframes(travels, dir),
+          // `duration` is ignored for scroll progress, but Firefox will not apply
+          // a ScrollTimeline effect when duration is missing / 0 — after a thumb
+          // scrub drops its fill:forwards, the track then sits at keyframe 0.
+          { duration: 1, fill: 'both', easing: 'linear' },
+        );
+        const link = new Animation(effect, timeline);
+        link.play();
+        if (keepPaused) link.pause();
+        linkAnimRef.current = link;
+        usesScrollTimelineRef.current = true;
         return true;
-      }
-
-      const keepPaused =
-        scrubAnimRef.current != null || linkAnimRef.current?.playState === 'paused';
-
-      // Pin the live translate before cancel — covers the gap until the new
-      // effect is on the stack (scrub fill:forwards may already own transform).
-      const pinnedX = readComputedTranslateX(track);
-      track.style.transform = `translate3d(${pinnedX}px, 0, 0)`;
-
-      linkAnimRef.current?.cancel();
-      linkAnimRef.current = null;
-      track.style.removeProperty('animation');
-
-      // `inline`, not `x`: progress must run from the inline-start edge so it
-      // stays index-aligned under RTL. Identical to `x` in LTR horizontal-tb.
-      const timeline = new ScrollTimeline({ source: slides, axis: 'inline' });
-      const effect = new KeyframeEffect(
-        track,
-        trackTransformKeyframes(travels, dir),
-        // `duration` is ignored for scroll progress, but Firefox will not apply
-        // a ScrollTimeline effect when duration is missing / 0 — after a thumb
-        // scrub drops its fill:forwards, the track then sits at keyframe 0.
-        { duration: 1, fill: 'both', easing: 'linear' },
-      );
-      const link = new Animation(effect, timeline);
-      link.play();
-      if (keepPaused) link.pause();
-      linkAnimRef.current = link;
-      usesScrollTimelineRef.current = true;
-      return true;
-    }, [slidesViewportRef, slidesGeometryRef, dir]);
+      },
+      [slidesViewportRef, slidesGeometryRef, dir, slidesFlow],
+    );
 
     React.useLayoutEffect(() => {
       let ro: ResizeObserver | undefined;
@@ -481,9 +479,7 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
           cancelSettle();
           if (zoomedRef.current) return;
           const slides = slidesViewportRef.current;
-          baseline = slides
-            ? { scrollWidth: slides.scrollWidth, clientWidth: slides.clientWidth }
-            : null;
+          baseline = slides ? { scrollWidth: slides.scrollWidth, clientWidth: slides.clientWidth } : null;
           zoomedRef.current = true;
           reattachRef.current?.();
           return;
@@ -527,9 +523,7 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
         const track = trackRef.current;
         const link = linkAnimRef.current;
         const slides = slidesViewportRef.current;
-        const reduceMotion =
-          typeof matchMedia === 'function' &&
-          matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
         // Both physical translateX values, used symmetrically — direction only
         // enters via the travel the destination is derived from.
@@ -557,10 +551,7 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
           usesScrollTimelineRef.current = false;
 
           const scrubAnim = track.animate(
-            [
-              { transform: `translate3d(${fromX}px, 0, 0)` },
-              { transform: `translate3d(${toX}px, 0, 0)` },
-            ],
+            [{ transform: `translate3d(${fromX}px, 0, 0)` }, { transform: `translate3d(${toX}px, 0, 0)` }],
             {
               duration: SCRUB_DURATION_MS,
               easing: SCRUB_EASING,

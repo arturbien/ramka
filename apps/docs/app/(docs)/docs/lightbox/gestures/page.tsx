@@ -20,6 +20,7 @@ export const metadata: Metadata = {
 
 const toc: DocsTocItem[] = [
   { id: 'pull', title: 'Pull-to-dismiss' },
+  { id: 'orientation', title: 'Vertical galleries' },
   { id: 'zoom', title: 'Zoom' },
   { id: 'keyboard', title: 'Keyboard & focus' },
   { id: 'matrix', title: 'Interaction matrix' },
@@ -45,10 +46,20 @@ export default function LightboxGesturesPage() {
         }
       >
         <p>
-          Content enables pull-to-dismiss by default (<code className="text-xs">pullToClose</code>). Drag down (touch)
-          or wheel-dismiss (trackpad) scales the surface and sets <code className="text-xs">data-pulling</code> /{' '}
-          <code className="text-xs">data-pull-dismissing</code> plus{' '}
+          Content enables pull-to-dismiss by default (<code className="text-xs">pullToClose</code>). A vertical drag
+          (touch) or two-finger swipe (trackpad) scales the surface and sets{' '}
+          <code className="text-xs">data-pulling</code> / <code className="text-xs">data-pull-dismissing</code> plus{' '}
           <code className="text-xs">--lightbox-pull-progress</code> (0→1).
+        </p>
+        <p>
+          Pick the axes with <code className="text-xs">pullToClose</code>:{' '}
+          <code className="text-xs">&quot;vertical&quot;</code> (the default, same as{' '}
+          <code className="text-xs">true</code>), <code className="text-xs">&quot;horizontal&quot;</code>,{' '}
+          <code className="text-xs">&quot;both&quot;</code> (whichever axis the drag commits to), or{' '}
+          <code className="text-xs">false</code>. Across the Slides track a pull starts from any slide. Along the track
+          it starts only as an overscroll past the first or last slide, never on <code className="text-xs">loop</code>,
+          so swiping between slides never closes the viewer. On a trackpad that takes a new swipe started at the edge:
+          one that scrolled the gallery there keeps scrolling.
         </p>
         <ul className="list-disc space-y-2 pl-5">
           <li>
@@ -90,6 +101,27 @@ export default function LightboxGesturesPage() {
           title={lightboxExcerpts['pull-progress-css'].title}
           lang="css"
         />
+      </DocsSection>
+
+      <DocsSection
+        id="orientation"
+        title={
+          <PropSectionTitle partHref={lightboxApiHref.root} part="Root" prop="orientation" sectionId="orientation" />
+        }
+      >
+        <p>
+          <code className="text-xs">orientation=&quot;vertical&quot;</code> on Root turns Slides into a column you swipe
+          up and down, for Reels-style feeds. Slides, VirtualSlides, the thumbnail strip&apos;s scroll link, and the
+          server-rendered first paint all follow it, and reading direction no longer applies to the track. Size each
+          slide along the column (for example <code className="text-xs">flex: 0 0 100%</code> with{' '}
+          <code className="text-xs">height: 100%</code>). Content publishes{' '}
+          <code className="text-xs">data-orientation</code> so chrome can sit along the track.
+        </p>
+        <p>
+          The default <code className="text-xs">pullToClose</code> stays vertical, so on a vertical track it closes only
+          past the first or last slide. Pass <code className="text-xs">&quot;both&quot;</code> to add a sideways pull
+          from any slide, as the <DocsLink href="/examples/lightbox/reels">Reels example</DocsLink> does.
+        </p>
       </DocsSection>
 
       <DocsSection id="zoom" title="Zoom">
@@ -136,6 +168,9 @@ export default function LightboxGesturesPage() {
               </KbdIcon>
             </KbdGroup>{' '}
             — pan when zoomed, otherwise previous/next
+          </li>
+          <li>
+            <Kbd>Page Up</Kbd> / <Kbd>Page Down</Kbd> — previous/next; <Kbd>Home</Kbd> / <Kbd>End</Kbd> — first/last
           </li>
           <li>
             <KbdIcon label="Plus">

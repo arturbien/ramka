@@ -920,6 +920,15 @@ describe('Lightbox', () => {
       expect(screen.getByTestId('item-2')).toHaveAttribute('aria-hidden', 'false');
     });
 
+    it('PageDown and PageUp step one item in index order', () => {
+      render(<TestLightbox defaultOpen defaultValue="0" />);
+      const content = screen.getByTestId('content');
+      fireEvent.keyDown(content, { key: 'PageDown' });
+      expect(screen.getByTestId('item-1')).toHaveAttribute('aria-hidden', 'false');
+      fireEvent.keyDown(content, { key: 'PageUp' });
+      expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
+    });
+
     it('arrow keys respect loop boundaries', () => {
       render(<TestLightbox defaultOpen defaultValue="0" loop={false} />);
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowLeft' });

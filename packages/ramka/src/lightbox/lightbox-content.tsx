@@ -4,6 +4,8 @@ import * as React from 'react';
 
 import { LightboxContentCssVars } from './lightbox-css-vars';
 import { LightboxContentDataAttributes } from './lightbox-data-attributes';
+import { trackFlow } from './lightbox-direction';
+import type { PullMode, PullTrack } from './pull-math';
 import { useLightboxContext } from './lightbox-context';
 import { useLightboxPortalContext } from './lightbox-portal';
 import { useLightboxZoomPublish } from './lightbox-zoom-context';
@@ -98,14 +100,19 @@ interface LightboxContentProps extends React.ComponentPropsWithRef<'div'> {
   /** Dialog contents (close, slides/items, chrome). */
   children?: React.ReactNode;
   /**
-   * Enable pull-to-close on touch and trackpad wheel. Starts from anywhere in
-   * Stage (or Content when Stage is omitted), except interactive controls.
-   * Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and
+   * Enable pull-to-close on touch and trackpad wheel, along the given axes
+   * (`true` is `'vertical'`). Starts from anywhere in Stage (or Content when
+   * Stage is omitted), except interactive controls. Along a `Lightbox.Slides`
+   * track a pull only starts as an overscroll past the first or last slide
+   * (never on `loop`; on a trackpad, only from a new swipe started at the
+   * edge), so swiping between slides never closes; across the track it starts
+   * anywhere. Publishes `data-pulling`,
+   * `data-pull-snapping`, `data-pull-dismissing`, and
    * `--lightbox-pull-progress` while active. The engine loads when Content
    * first mounts with this on — pass `false` to skip that download.
    * @default true
    */
-  pullToClose?: boolean;
+  pullToClose?: boolean | 'vertical' | 'horizontal' | 'both';
 }
 
 const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
@@ -130,6 +137,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       slidesViewportRef,
       baseId,
       dir,
+      orientation,
     } = useLightboxContext();
     const { keepMounted } = useLightboxPortalContext();
     // Present while open/animating, or parked closed when Portal.keepMounted.
@@ -234,7 +242,11 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
 
     useNativePinchGuard(mounted);
 
-    // Pull-to-dismiss: drag the image vertically to close the lightbox.
+    // Pull-to-dismiss: drag the image to close the lightbox.
+    const pullMode: PullMode | null = pullToClose === true ? 'vertical' : pullToClose || null;
+    // Read by the pull when it locks; a ref so navigation never churns its listeners.
+    const pullTrackRef = React.useRef<PullTrack | null>(null);
+    pullTrackRef.current = { flow: trackFlow(orientation, dir), activeIndex, itemCount, loop };
     // The active slide's live zoom level comes from the Root-owned bridge; the
     // callback identity is stable (reads a ref) so the pull effect never churns.
     const getZoom = React.useCallback(() => activeZoomRef.current?.getZoom() ?? 1, [activeZoomRef]);
@@ -248,7 +260,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       () => cachedPull?.PullToDismiss ?? null,
     );
     React.useEffect(() => {
-      if (!pullToClose || PullRuntime) return;
+      if (!pullMode || PullRuntime) return;
       let cancelled = false;
       void loadPullRuntime().then(
         (runtime) => {
@@ -265,7 +277,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       return () => {
         cancelled = true;
       };
-    }, [pullToClose, PullRuntime]);
+    }, [pullMode, PullRuntime]);
 
     // Vertical touch drags that start on interactive chrome (Close / Prev /
     // Next / links / `[data-ramka-no-pull]`) are ignored by the pull gesture
@@ -391,9 +403,12 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
         onClick: handleClick,
         tabIndex: parked ? undefined : -1,
       } as React.ComponentPropsWithRef<'div'>,
-      // Identity marker is a separate merge so the enum key isn't checked as an
-      // excess property on the DetailedHTMLProps cast above.
-      { [LightboxContentDataAttributes.content]: '' } as React.ComponentPropsWithRef<'div'>,
+      // Enum-keyed attributes are a separate merge so they aren't checked as
+      // excess properties on the DetailedHTMLProps cast above.
+      {
+        [LightboxContentDataAttributes.content]: '',
+        [LightboxContentDataAttributes.orientation]: orientation,
+      } as React.ComponentPropsWithRef<'div'>,
       rest as React.ComponentPropsWithRef<'div'>,
     );
 
@@ -411,8 +426,10 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
         <div ref={mergedRef} {...dialogProps}>
           {children}
         </div>
-        {pullToClose && mounted && PullRuntime ? (
+        {pullMode && mounted && PullRuntime ? (
           <PullRuntime
+            mode={pullMode}
+            trackRef={pullTrackRef}
             // Opening edge resets stale dismiss state (`data-pull-dismissing`,
             // pull progress vars) when a reopen lands while Content stayed
             // mounted through an interrupted close (Android VT close hold).

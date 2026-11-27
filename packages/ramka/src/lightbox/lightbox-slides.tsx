@@ -10,13 +10,20 @@ import { HoistableStyle, REACT_SUPPORTS_STYLE_HOISTING } from './react-style-hoi
 import { SSR_INITIAL_SLIDE_CSS, SSR_INITIAL_SLIDE_HREF } from './ssr-initial-slide';
 import {
   measureSlidesGeometry,
-  slideIndexFromInlinePosition,
-  slideInlinePositionForIndex,
+  slideIndexFromTrackPosition,
+  slideTrackPositionForIndex,
   slidesGeometryEqual,
   SLIDE_SELECTOR,
   type SlidesGeometry,
 } from './lightbox-slides-geometry';
-import { readInlineScroll, writeInlineScroll, type TextDirection } from './lightbox-direction';
+import {
+  readTrackScroll,
+  trackFlow,
+  trackScrollMax,
+  writeTrackScroll,
+  type LightboxOrientation,
+  type TrackFlow,
+} from './lightbox-direction';
 import { isFirefox } from './is-firefox';
 import { useDirectionMismatchWarning } from './use-direction-mismatch-warning';
 import { useIsServerPaint } from './use-server-paint';
@@ -25,14 +32,15 @@ import { mergeProps } from '../render/merge-props';
 import { useRender } from '../render/use-render';
 
 /**
- * `Lightbox.Slides` — a dedicated, lightbox-only horizontal snap scroller.
+ * `Lightbox.Slides` — a dedicated, lightbox-only snap scroller.
  *
  * ## Why this is lightbox-specific (and not a general scroll gallery)
  *
  * A lightbox carousel is a *very* constrained scroller, and leaning into those
  * constraints is what makes state-sync bulletproof:
  *
- * - **One axis** (horizontal), **center snap**, **mandatory snap**,
+ * - **One axis** (horizontal, or vertical per Root `orientation`), **center
+ *   snap**, **mandatory snap**,
  *   **`scroll-snap-stop: always`** (a fling advances at most one slide,
  *   iOS-Photos style). Slides are usually one viewport wide; they may also be
  *   content-sized (snug around media) as long as snap offsets are measurable.
@@ -46,9 +54,11 @@ import { useRender } from '../render/use-render';
  *   index      = nearest offsets[i] to the inline scroll position
  *   (uniform full-bleed tracks still use the O(1) round((inline−base)/step) path)
  *
- * Positions are **inline** (distance from the inline-start edge), so index order
- * and position order agree in both reading directions. `lightbox-direction.ts`
- * converts to and from physical `scrollLeft`, which runs negative under RTL.
+ * Positions are **track** positions (distance from the track's start edge), so
+ * index order and position order agree in every direction. A vertical track
+ * measures `offsetTop` / `offsetHeight` instead. `lightbox-direction.ts`
+ * converts to and from physical `scrollLeft` (negative under RTL) or
+ * `scrollTop`.
  *
  * ## Eventual-scroll-position authority (the reliability core)
  *
@@ -137,7 +147,7 @@ interface LightboxSlidesProps extends useRender.ComponentProps<'div', LightboxSl
 /** Engine seams for `Lightbox.VirtualSlides`; never part of the public props. */
 interface LightboxSlidesEngineProps extends LightboxSlidesProps {
   /** Geometry over the whole collection, not just the slides in the DOM. */
-  measureGeometry?: (viewport: HTMLElement, dir: TextDirection) => SlidesGeometry;
+  measureGeometry?: (viewport: HTMLElement, flow: TrackFlow) => SlidesGeometry;
   /** The slide element at a collection index, or `null` when it isn't mounted. */
   resolveSlideElement?: (viewport: HTMLElement, index: number) => HTMLElement | null;
 }
@@ -163,7 +173,9 @@ const SCROLL_IDLE_MS = 140;
 const REPAINT_IDLE_MS = 120;
 
 /** Must match the slides viewport React `style.scrollSnapType`. */
-const SLIDES_SCROLL_SNAP_TYPE = 'x mandatory';
+function slidesScrollSnapType(orientation: LightboxOrientation): string {
+  return orientation === 'vertical' ? 'y mandatory' : 'x mandatory';
+}
 
 function slideElementAt(viewport: HTMLElement, index: number): HTMLElement | null {
   return viewport.querySelectorAll<HTMLElement>(SLIDE_SELECTOR)[index] ?? null;
@@ -193,6 +205,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       activeIndex,
       direction,
       dir,
+      orientation,
       setActiveIndex,
       navigationLockedRef,
       itemCount,
@@ -200,6 +213,11 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       slidesGeometryRef,
       notifySlidesViewport,
     } = useLightboxContext();
+    const flow = trackFlow(orientation, dir);
+    const vertical = orientation === 'vertical';
+    const snapType = slidesScrollSnapType(orientation);
+    const snapTypeRef = React.useRef(snapType);
+    snapTypeRef.current = snapType;
     const { activeZoomRef } = useLightboxZoomPublish();
     const styleNonce = useLightboxStyleNonce();
 
@@ -314,7 +332,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
         if (!node && prev) {
           // Unmount mid-jump: never leave the host with snap suppressed.
           snapSuppressDepthRef.current = 0;
-          prev.style.scrollSnapType = SLIDES_SCROLL_SNAP_TYPE;
+          prev.style.scrollSnapType = snapTypeRef.current;
         }
         notifySlidesViewport();
         if (typeof forwardedRef === 'function') forwardedRef(node);
@@ -327,9 +345,9 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
 
     const indexFromScroll = React.useCallback(
       (viewport: HTMLElement): number => {
-        return slideIndexFromInlinePosition(readInlineScroll(viewport, dir), geometryRef.current);
+        return slideIndexFromTrackPosition(readTrackScroll(viewport, flow), geometryRef.current);
       },
-      [dir],
+      [flow],
     );
 
     // Force WebKit to re-rasterize a slide's tile (a synchronous visibility
@@ -363,12 +381,11 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       (index: number) => {
         const viewport = viewportRef.current;
         if (!viewport) return;
-        // `max` is the largest *inline* position, which is direction-agnostic —
+        // `max` is the largest *track* position, which is direction-agnostic —
         // the physical range is `[0, max]` in LTR and `[-max, 0]` in RTL, and
-        // `writeInlineScroll` handles that.
-        const max = viewport.scrollWidth - viewport.clientWidth;
-        const target = clamp(slideInlinePositionForIndex(index, geometryRef.current), 0, max > 0 ? max : 0);
-        if (Math.abs(readInlineScroll(viewport, dir) - target) < 1) {
+        // `writeTrackScroll` handles that.
+        const target = clamp(slideTrackPositionForIndex(index, geometryRef.current), 0, trackScrollMax(viewport, flow));
+        if (Math.abs(readTrackScroll(viewport, flow) - target) < 1) {
           return;
         }
 
@@ -381,22 +398,22 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
         }
         snapSuppressDepthRef.current += 1;
 
-        writeInlineScroll(viewport, dir, target);
+        writeTrackScroll(viewport, flow, target);
         requestAnimationFrame(() => {
           const vp = viewportRef.current;
           // Always release our suppress slot — even when this jump was
           // superseded — so snap cannot stick at `none`.
           snapSuppressDepthRef.current = Math.max(0, snapSuppressDepthRef.current - 1);
           if (vp && snapSuppressDepthRef.current === 0) {
-            vp.style.scrollSnapType = SLIDES_SCROLL_SNAP_TYPE;
+            vp.style.scrollSnapType = snapTypeRef.current;
           }
           if (!vp || gen !== jumpGenRef.current) return;
-          if (Math.abs(readInlineScroll(vp, dir) - target) >= 1) {
+          if (Math.abs(readTrackScroll(vp, flow) - target) >= 1) {
             // Keep the programmatic window open through the restore write so its
             // scroll event can't take the user-fling lock.
             programmaticRef.current = true;
             jumpTargetRef.current = target;
-            writeInlineScroll(vp, dir, target);
+            writeTrackScroll(vp, flow, target);
           }
           requestAnimationFrame(() => {
             if (gen !== jumpGenRef.current) return;
@@ -409,15 +426,15 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
           });
         });
       },
-      [repaintSlide, dir],
+      [repaintSlide, flow],
     );
 
     const measure = React.useCallback(
       (viewport: HTMLElement) => {
         measuredSizeRef.current = { width: viewport.clientWidth, height: viewport.clientHeight };
-        geometryRef.current = measureGeometry(viewport, dir);
+        geometryRef.current = measureGeometry(viewport, flow);
       },
-      [dir, measureGeometry],
+      [flow, measureGeometry],
     );
 
     // Re-measure after a viewport resize and, when the slides moved, re-pin
@@ -598,7 +615,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
         armIdleFallback();
       };
 
-      const isParkedOnJumpTarget = () => Math.abs(readInlineScroll(viewport, dir) - jumpTargetRef.current) < 1;
+      const isParkedOnJumpTarget = () => Math.abs(readTrackScroll(viewport, flow) - jumpTargetRef.current) < 1;
 
       const process = () => {
         frame = 0;
@@ -653,8 +670,9 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       // iOS Safari often starts compositor scrolling without delivering
       // `pointermove` to Zoom — so a second finger can arm a pinch before the
       // first `scroll` event flips the lock. Capture-phase touch listeners lock
-      // at 1× as soon as a single finger slides horizontally (or a second finger
-      // lands after that). Vertical slides are pull-to-dismiss — do not lock.
+      // at 1× as soon as a single finger slides along the track (or a second
+      // finger lands after that). Cross-axis slides are pull-to-dismiss — do
+      // not lock.
       // When already zoomed, don't lock from touch alone — that would abort
       // one-finger pan / intentional pinch via `isScrollingRef`.
       const TOUCH_LOCK_PX = 10;
@@ -690,7 +708,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       const onTouchMove = (event: TouchEvent) => {
         // Leftover finger after a pinch is not a gallery swipe — snap-back
         // often reports 1× while that finger is still down, and treating it as
-        // a horizontal slide would lock with no `scroll`/`scrollend`.
+        // a track swipe would lock with no `scroll`/`scrollend`.
         if (hadMultiTouch) return;
         if (event.touches.length !== 1 || !sawSingleFinger || singleFingerSlid) return;
         const touch = event.touches[0]!;
@@ -700,8 +718,9 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
           return;
         }
         singleFingerSlid = true;
-        // Horizontal slide → gallery swipe. Vertical → pull-to-dismiss.
-        if (isAtRestZoom() && Math.abs(dx) >= Math.abs(dy)) {
+        // Along the track → gallery swipe. Across it → pull-to-dismiss.
+        const alongTrack = vertical ? Math.abs(dy) >= Math.abs(dx) : Math.abs(dx) >= Math.abs(dy);
+        if (isAtRestZoom() && alongTrack) {
           lockUserScroll();
         }
       };
@@ -766,7 +785,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
         viewport.removeEventListener('touchend', onTouchEnd, true);
         viewport.removeEventListener('touchcancel', onTouchEnd, true);
       };
-    }, [indexFromScroll, setActiveIndex, navigationLockedRef, activeZoomRef, refitIfResized, dir]);
+    }, [indexFromScroll, setActiveIndex, navigationLockedRef, activeZoomRef, refitIfResized, flow, vertical]);
 
     const state = React.useMemo<LightboxSlidesState>(() => ({ activeIndex, direction }), [activeIndex, direction]);
 
@@ -816,16 +835,25 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
               // real navigation. Adding a tab stop here would insert a stop
               // with nothing to operate and hand the same arrow keys a second
               // (native, non-snapping) handler.
-              'data-orientation': 'horizontal',
+              'data-orientation': orientation,
               // The scroller assumptions, baked in. Consumers can still layer
               // gap/padding/scrollbar-hiding via className/style; the offset-based
               // geometry accounts for any gap automatically.
               style: {
                 display: 'flex',
-                overflowX: 'auto',
-                overflowY: 'hidden',
-                overscrollBehaviorX: 'contain',
-                scrollSnapType: SLIDES_SCROLL_SNAP_TYPE,
+                ...(vertical
+                  ? ({
+                      flexDirection: 'column',
+                      overflowX: 'hidden',
+                      overflowY: 'auto',
+                      overscrollBehaviorY: 'contain',
+                      // Native pan only along the track: a sideways drag is
+                      // pull-to-dismiss, and `pan-x` would let the browser
+                      // claim it and cancel the pointer stream.
+                      touchAction: 'pan-y',
+                    } as const)
+                  : ({ overflowX: 'auto', overflowY: 'hidden', overscrollBehaviorX: 'contain' } as const)),
+                scrollSnapType: snapType,
                 // Programmatic navigation sets scrollLeft directly (instant); a
                 // smooth scroll-behavior here would turn those exact jumps into
                 // animations that snap-stop:always could intercept.
@@ -880,7 +908,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
                       overflowY: 'clip',
                       scrollSnapType: 'none',
                       [LightboxSlidesCssVars.ssrIndex]: activeIndex,
-                      [LightboxSlidesCssVars.ssrShiftSign]: dir === 'rtl' ? 1 : -1,
+                      [LightboxSlidesCssVars.ssrShiftSign]: flow === 'rtl' ? 1 : -1,
                     } as React.CSSProperties)
                   : null),
               },

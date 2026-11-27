@@ -13,7 +13,7 @@ import { LightboxRoot } from './lightbox-root';
 import { LightboxSlide } from './lightbox-slide';
 import { LightboxTrigger } from './lightbox-trigger';
 import { LightboxVirtualSlides } from './lightbox-virtual-slides';
-import type { TextDirection } from './lightbox-direction';
+import type { LightboxOrientation, TextDirection } from './lightbox-direction';
 import {
   SLIDE_TEST_WIDTH as WIDTH,
   endScroll,
@@ -60,6 +60,7 @@ function VirtualGallery({
   defaultValue,
   loop,
   dir,
+  orientation,
   handle,
   onValueChange,
   triggers = [],
@@ -69,6 +70,7 @@ function VirtualGallery({
   defaultValue?: string;
   loop?: boolean;
   dir?: TextDirection;
+  orientation?: LightboxOrientation;
   handle?: LightboxHandle;
   onValueChange?: (value: string, details: { index: number; source: string }) => void;
   triggers?: string[];
@@ -80,6 +82,7 @@ function VirtualGallery({
       defaultValue={defaultValue}
       loop={loop}
       dir={dir}
+      orientation={orientation}
       handle={handle}
       onValueChange={onValueChange}
       viewTransition={false}
@@ -339,5 +342,77 @@ describe('Lightbox.VirtualSlides (dir=rtl)', () => {
     });
     expect(viewport.scrollLeft).toBe(physical(999));
     expect(mountedSlideIndexes()).toEqual([996, 997, 998, 999]);
+  });
+});
+
+describe('Lightbox.VirtualSlides (orientation=vertical)', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      const index = this.dataset.slideIndex;
+      return index === undefined ? 0 : Number(index) * WIDTH;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slideIndex === undefined ? 0 : WIDTH;
+    });
+  });
+
+  function setupVerticalViewport() {
+    const viewport = screen.getByTestId('slides');
+    let scrollTop = viewport.scrollTop;
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, get: () => WIDTH });
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, get: () => WIDTH });
+    Object.defineProperty(viewport, 'scrollHeight', { configurable: true, get: () => WIDTH * COUNT });
+    Object.defineProperty(viewport, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    flushResizeObservers();
+    return viewport;
+  }
+
+  function spacerHeights(): string[] {
+    return Array.from(screen.getByTestId('slides').children)
+      .filter((child) => !(child as HTMLElement).hasAttribute('data-ramka-slide'))
+      .map((child) => (child as HTMLElement).style.height);
+  }
+
+  it('opens deep into the gallery at the vertical scroll position', () => {
+    render(<VirtualGallery orientation="vertical" defaultValue="photo-500" />);
+    const viewport = setupVerticalViewport();
+    expect(viewport.scrollTop).toBe(500 * WIDTH);
+    expect(mountedSlideIndexes()).toEqual([497, 498, 499, 500, 501, 502, 503]);
+    expect(spacerHeights()).toEqual([
+      'calc(497 * (100% + var(--ramka-virtual-slides-gap, 0px)) - var(--ramka-virtual-slides-gap, 0px))',
+      'calc(496 * (100% + var(--ramka-virtual-slides-gap, 0px)) - var(--ramka-virtual-slides-gap, 0px))',
+    ]);
+  });
+
+  it('derives the active slide from a vertical swipe and recentres the window', () => {
+    render(<VirtualGallery orientation="vertical" defaultValue="photo-500" />);
+    const viewport = setupVerticalViewport();
+    swipeTo(viewport, 501, WIDTH, 'ttb');
+    endScroll(viewport);
+    expect(screen.getByTestId('item-photo-501')).toHaveAttribute('data-active');
+    expect(mountedSlideIndexes()).toEqual([498, 499, 500, 501, 502, 503, 504]);
+    expect(viewport.scrollTop).toBe(501 * WIDTH);
+  });
+
+  it('navigates with ArrowDown and ArrowUp', () => {
+    render(<VirtualGallery orientation="vertical" defaultValue="photo-500" />);
+    const viewport = setupVerticalViewport();
+    act(() => {
+      fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowDown' });
+      flushRaf();
+    });
+    expect(viewport.scrollTop).toBe(501 * WIDTH);
+    endScroll(viewport);
+    act(() => {
+      fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowUp' });
+      flushRaf();
+    });
+    expect(viewport.scrollTop).toBe(500 * WIDTH);
   });
 });

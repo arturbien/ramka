@@ -4,7 +4,9 @@ Pull-to-dismiss, zoom/pan, and keyboard ownership. Part of [Lightbox](docs/light
 
 ## Content pullToClose
 
-Content enables pull-to-dismiss by default (`pullToClose`). Drag down (touch) or wheel-dismiss (trackpad) scales the surface and sets `data-pulling` / `data-pull-dismissing` plus `--lightbox-pull-progress` (0→1).
+Content enables pull-to-dismiss by default (`pullToClose`). A vertical drag (touch) or two-finger swipe (trackpad) scales the surface and sets `data-pulling` / `data-pull-dismissing` plus `--lightbox-pull-progress` (0→1).
+
+Pick the axes with `pullToClose`: `"vertical"` (the default, same as `true`), `"horizontal"`, `"both"` (whichever axis the drag commits to), or `false`. Across the Slides track a pull starts from any slide. Along the track it starts only as an overscroll past the first or last slide, never on `loop`, so swiping between slides never closes the viewer. On a trackpad that takes a new swipe started at the edge: one that scrolled the gallery there keeps scrolling.
 
 - Hit target is Stage-wide (or Content when Stage is omitted) — letterbox and empty Stage area can start a pull, matching trackpad wheel. Interactive controls (buttons, links, inputs, `[data-ramka-no-pull]`) keep their press. Side panels outside Stage do not start a pull.
 - Disabled while zoomed above 1×, and while Slides is scrolling until `scrollend` (so a gallery swipe that turns vertical cannot pull mid-gesture).
@@ -185,6 +187,12 @@ html.dark .lightbox-demo-backdrop-light {
 }
 ```
 
+## Root orientation
+
+`orientation="vertical"` on Root turns Slides into a column you swipe up and down, for Reels-style feeds. Slides, VirtualSlides, the thumbnail strip's scroll link, and the server-rendered first paint all follow it, and reading direction no longer applies to the track. Size each slide along the column (for example `flex: 0 0 100%` with `height: 100%`). Content publishes `data-orientation` so chrome can sit along the track.
+
+The default `pullToClose` stays vertical, so on a vertical track it closes only past the first or last slide. Pass `"both"` to add a sideways pull from any slide, as the [Reels example](examples/lightbox/reels.md) does.
+
 ## Zoom
 
 Wrap media in [Zoom](docs/lightbox/api.md#api-zoom) (inside Item, typically inside Slide). Prefer [Media](docs/lightbox/api.md#api-media) inside Zoom so pan / maxZoom use the sized content box. Supports pinch, pan, double-tap, ctrl/meta+wheel (or `scrollToZoom`), and keyboard pan when focused.
@@ -226,6 +234,7 @@ import * as Lightbox from '@ramka/react/lightbox';
 
 - Esc — close
 - — pan when zoomed, otherwise previous/next
+- Page Up / Page Down — previous/next; Home / End — first/last
 - / / 0 — zoom in / out / reset (active Zoom)
 
 Image zoom uses unmodified keys only: / Ctrl and the other modified combos are left to the browser, so page zoom (WCAG 1.4.4 text resize) keeps working while the dialog is open.

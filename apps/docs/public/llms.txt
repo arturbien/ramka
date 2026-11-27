@@ -42,6 +42,7 @@ Compose a fullscreen media lightbox from headless parts: view-transition morph b
 - [Shareable albums](examples/lightbox/shareable-albums.md): A photo journal where every photo in every album has its own link, and all albums share one Root. A link renders the viewer already open from the server, with defaultPayload naming the album no Trigger was tapped for; Back and Forward reopen albums with handle.open.
 - [Curated grid](examples/lightbox/curated-grid.md): A vacation-rental cover grid showing the host's five picks from a 21-photo tour. Photos without a tile close onto the last tile through overflowItemIds, crossfading, while the five picks morph back to their own tiles.
 - [Film trailers](examples/lightbox/film-trailers.md): Movie posters morph into a fullscreen <video> that auto-plays on becoming active.
+- [Reels](examples/lightbox/reels.md): A vertical video feed: orientation="vertical" stacks the slides in a column you swipe up and down, and pullToClose="both" closes on a sideways pull from any reel or a vertical pull past the first or last.
 - [3D models](examples/lightbox/3d-models.md): Three.js product grid with Lightbox.Slides — onBeforeOpen preheats GLBs before the morph; shared orbit with each trigger.
 
 ## Optional
