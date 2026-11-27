@@ -11,7 +11,14 @@ import {
   lightboxChromeButtonMd,
   triggerFocusClass,
 } from '../../../../_components/lightbox-chrome';
-import { bbbPoster, edPoster, sintelPoster, tosPoster } from '../film-trailers/images.generated';
+import {
+  reel40066Poster,
+  reel43000Poster,
+  reel43785Poster,
+  reel44600Poster,
+  reel44852Poster,
+  reel50000Poster,
+} from './images.generated';
 
 /**
  * Reels — a vertical video feed. `orientation="vertical"` on `Lightbox.Root`
@@ -26,48 +33,35 @@ import { bbbPoster, edPoster, sintelPoster, tosPoster } from '../film-trailers/i
  * Only the active reel plays, and only once the open morph has finished
  * (`onOpenChangeComplete`), so the poster frame stays still for the morph.
  * A pause belongs to one reel: moving to another clears it.
+ *
+ * Each poster is its clip's opening frame, and it also paints behind the
+ * video: a reel scrolling in shows that frame until playback starts, never
+ * a blank box. The reels next to the active one preload in full.
  */
+function mixkit(id: number): string {
+  return `https://assets.mixkit.co/videos/${id}/${id}-720.mp4`;
+}
+
 const reels = [
-  {
-    id: 'bbb',
-    title: 'Big Buck Bunny',
-    author: '@blender',
-    poster: bbbPoster,
-    video: 'https://download.blender.org/peach/trailer/trailer_iphone.m4v',
-  },
-  {
-    id: 'ed',
-    title: "Elephant's Dream",
-    author: '@orange',
-    poster: edPoster,
-    video: 'https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4',
-  },
-  {
-    id: 'sintel',
-    title: 'Sintel',
-    author: '@durian',
-    poster: sintelPoster,
-    video: 'https://download.blender.org/durian/trailer/sintel_trailer-720p.mp4',
-  },
-  {
-    id: 'tos',
-    title: 'Tears of Steel',
-    author: '@mango',
-    poster: tosPoster,
-    video: 'https://archive.org/download/Tears-of-Steel/tears_of_steel_720p.mp4',
-  },
-];
+  { id: 'hilltop', author: '@wanderlina', caption: 'Golden hour from the top', poster: reel43785Poster, clip: 43785 },
+  { id: 'matchday', author: '@kenji.fc', caption: 'Matchday ready', poster: reel44600Poster, clip: 44600 },
+  { id: 'neon', author: '@uvstudio', caption: 'Glow paint, one take', poster: reel50000Poster, clip: 50000 },
+  { id: 'offroad', author: '@dustroads', caption: 'Nothing but desert', poster: reel40066Poster, clip: 40066 },
+  { id: 'violet', author: '@mo.frames', caption: 'Portrait in violet', poster: reel43000Poster, clip: 43000 },
+  { id: 'letters', author: '@inkandpaper', caption: 'Writing letters again', poster: reel44852Poster, clip: 44852 },
+].map((reel) => ({ ...reel, video: mixkit(reel.clip) }));
 
 const itemIds = reels.map((reel) => reel.id);
 
 // Portrait frame: full-bleed on phones, a centered 9:16 column on desktop.
-const FRAME_WIDTH = 1080;
-const FRAME_HEIGHT = 1920;
+const FRAME_WIDTH = 720;
+const FRAME_HEIGHT = 1280;
 
 function ReelVideo({
   reel,
   playing,
   paused,
+  preload,
   muted,
   onTogglePause,
 }: {
@@ -75,6 +69,7 @@ function ReelVideo({
   /** Active reel, after the open morph has finished. */
   playing: boolean;
   paused: boolean;
+  preload: 'auto' | 'metadata';
   muted: boolean;
   onTogglePause: () => void;
 }) {
@@ -95,7 +90,12 @@ function ReelVideo({
   return (
     // Same box Media computes for itself, so the overlays line up with the frame.
     <div className="relative" style={{ width: `min(100cqw, calc(100cqh * ${FRAME_WIDTH / FRAME_HEIGHT}))` }}>
-      <Lightbox.Media width={FRAME_WIDTH} height={FRAME_HEIGHT} className="overflow-hidden bg-black md:rounded-xl">
+      <Lightbox.Media
+        width={FRAME_WIDTH}
+        height={FRAME_HEIGHT}
+        className="overflow-hidden bg-black bg-cover bg-center md:rounded-xl"
+        style={{ backgroundImage: `url(${reel.poster.src})` }}
+      >
         <video
           ref={videoRef}
           src={reel.video}
@@ -105,7 +105,8 @@ function ReelVideo({
           playsInline
           muted
           loop
-          preload="metadata"
+          preload={preload}
+          aria-label={reel.caption}
           onClick={onTogglePause}
           className="object-cover"
         />
@@ -119,7 +120,7 @@ function ReelVideo({
       ) : null}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-16 text-white md:rounded-b-xl">
         <div className="text-sm font-semibold">{reel.author}</div>
-        <div className="text-sm text-white/80">{reel.title}</div>
+        <div className="text-sm text-white/80">{reel.caption}</div>
       </div>
     </div>
   );
@@ -132,6 +133,7 @@ export default function ReelsPage() {
   const [pausedId, setPausedId] = React.useState<string | null>(null);
   const activePaused = activeId !== null && pausedId === activeId;
   const togglePause = (id: string) => setPausedId((current) => (current === id ? null : id));
+  const activeIndex = reels.findIndex((reel) => reel.id === activeId);
 
   return (
     <ExampleShell
@@ -154,6 +156,10 @@ export default function ReelsPage() {
       <Lightbox.Root
         orientation="vertical"
         itemIds={itemIds}
+        scrollTriggerIntoView={[
+          { type: 'onChange', behavior: 'instant' },
+          { type: 'onOpenComplete', behavior: 'instant' },
+        ]}
         onValueChange={(id) => {
           setActiveId(id);
           setPausedId(null);
@@ -165,20 +171,23 @@ export default function ReelsPage() {
         }}
         onOpenChangeComplete={(open) => setReady(open)}
       >
-        <div className="grid max-w-3xl grid-cols-2 gap-3 py-5 sm:grid-cols-4">
+        <div className="grid max-w-xl grid-cols-2 gap-3 py-5 sm:grid-cols-3">
           {reels.map((reel) => (
             <Lightbox.Trigger
               key={reel.id}
               itemId={reel.id}
               // Hard-cut open (poster → video poster), dissolve on close (live frame → tile).
               crossfade="close"
-              className={`group relative block cursor-pointer overflow-hidden rounded-xl border-none bg-transparent p-0 ${triggerFocusClass}`}
+              // Breathing room for scrollTriggerIntoView: `block: 'nearest'` would
+              // otherwise leave the tile flush with the viewport edge.
+              className={`group relative block scroll-my-12 cursor-pointer overflow-hidden rounded-xl border-none bg-transparent p-0 ${triggerFocusClass}`}
             >
-              {({ morphRef }) => (
+              {({ morphRef, imageRef }) => (
                 <div ref={morphRef} className="relative overflow-hidden rounded-xl">
                   <Image
+                    ref={imageRef}
                     src={reel.poster}
-                    alt={reel.title}
+                    alt={`${reel.author}: ${reel.caption}`}
                     placeholder="blur"
                     sizes="(min-width: 640px) 180px, 50vw"
                     className="block aspect-[9/16] w-full object-cover"
@@ -220,6 +229,7 @@ export default function ReelsPage() {
                       reel={reel}
                       playing={ready && activeId === reel.id}
                       paused={pausedId === reel.id}
+                      preload={activeIndex !== -1 && Math.abs(index - activeIndex) <= 1 ? 'auto' : 'metadata'}
                       muted={muted}
                       onTogglePause={() => togglePause(reel.id)}
                     />

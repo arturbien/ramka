@@ -209,6 +209,16 @@ const filmTrailers = {
   ),
 };
 
+// examples/lightbox/reels — Mixkit portrait clips. `thumb-720-0` is the
+// clip's opening frame, so tile, poster and first video frame match.
+const REEL_CLIPS = [43785, 44600, 50000, 40066, 43000, 44852];
+const reels = Object.fromEntries(
+  REEL_CLIPS.map((id) => [
+    `reel${id}Poster`,
+    remote(`mixkit-reel-${id}.jpg`, `https://assets.mixkit.co/videos/${id}/${id}-thumb-720-0.jpg`),
+  ]),
+);
+
 // debug/double-click-open
 const doubleClick = {
   dblA: picsum('ramka-dbl-a', 1400, 900),
@@ -353,6 +363,10 @@ const modules = [
   {
     out: 'app/(docs)/examples/lightbox/film-trailers/images.generated.ts',
     named: filmTrailers,
+  },
+  {
+    out: 'app/(docs)/examples/lightbox/reels/images.generated.ts',
+    named: reels,
   },
   {
     out: 'app/(docs)/debug/double-click-open/images.generated.ts',

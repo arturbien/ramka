@@ -62,7 +62,8 @@ test.describe('vertical orientation', () => {
 
   test('returns exactly to the top edge at index 0', async ({ page }) => {
     await page.keyboard.press('End');
-    await expect(page.locator(slides)).toHaveAttribute('data-active-index', '3');
+    const lastIndex = String((await page.locator('[data-ramka-slide]').count()) - 1);
+    await expect(page.locator(slides)).toHaveAttribute('data-active-index', lastIndex);
     expect((await scrollOffsets(page)).top).toBeGreaterThan(0);
 
     await page.keyboard.press('Home');
