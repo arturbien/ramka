@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { clamp } from './gesture-shared';
 import {
+  alongAxis,
   canPullAlong,
   computeAxisPullTransform,
   computePullVelocity,
@@ -11,14 +12,13 @@ import {
   resolvePullLockAxis,
   shouldDismissPull,
   springEasingLinear,
-  trackPullAxis,
   wheelAxis,
   type PullAxis,
   type PullMode,
   type PullTrack,
 } from './pull-math';
 import { LightboxContentCssVars } from './lightbox-css-vars';
-import { readTrackScroll, trackScrollMax } from './lightbox-direction';
+import { overscrollsTrackStart, readTrackScroll, trackAxis, trackScrollMax } from './lightbox-direction';
 import { LightboxSlidesDataAttributes } from './lightbox-data-attributes';
 import type { InitializedRef } from '../react-compat';
 
@@ -47,8 +47,9 @@ const MAX_SNAP_VELOCITY = 2.5;
 const MIN_SCALE = 0.85;
 const VELOCITY_SAMPLES = 5;
 // A same-axis pull needs the track scrolled to its edge, not just the edge
-// slide active: mid-settle or a fractional snap leaves room for the finger
-// to scroll the gallery instead. Slack absorbs subpixel snap positions.
+// slide active: mid-settle, the finger should scroll the gallery instead.
+// The slack lets a snap that parked a few px short (fractional slide sizes,
+// a gap that doesn't divide evenly) still count as the edge.
 const TRACK_EDGE_SLACK = 24;
 
 /**
@@ -160,7 +161,8 @@ interface PullToDismissOptions {
   /**
    * True while a `Lightbox.Slides` user scroll/fling is in flight (until
    * `scrollend`). The pull gesture won't start (touch or trackpad) while this
-   * is set, so a swipe that turns vertical mid-scroll can't become a dismiss.
+   * is set, so a swipe that turns across the track mid-scroll can't become a
+   * dismiss.
    * Stays `false` for non-`Slides` lightboxes, so their pull-to-dismiss is
    * never gated.
    */
@@ -168,7 +170,7 @@ interface PullToDismissOptions {
   /**
    * The `Lightbox.Slides` scroller. A trackpad pull makes it user-unscrollable
    * until the gesture (and its momentum tail) ends: wheel events stay passive,
-   * so their sideways component would otherwise scroll the gallery in engines
+   * so their along-track component would otherwise scroll the gallery in engines
    * that don't latch the gesture to Content (Safari, Firefox).
    */
   slidesViewportRef?: React.RefObject<HTMLElement | null>;
@@ -198,6 +200,7 @@ function usePullToDismiss({
   const startXRef = React.useRef(0);
   const directionRef = React.useRef<'none' | PullAxis>('none');
   const velocityHistoryRef = React.useRef<{ position: number; t: number }[]>([]);
+  const lastTouchPointRef = React.useRef({ x: Number.NaN, y: Number.NaN });
   const isPullingRef = React.useRef(false);
   const animationRef = React.useRef<Animation | null>(null);
   const dragTargetRef = React.useRef<HTMLElement | null>(null);
@@ -246,6 +249,8 @@ function usePullToDismiss({
   const wheelLockedByScrollRef = React.useRef(false);
   // Time of the previous wheel event; a gap marks a new trackpad gesture.
   const lastWheelTimeRef = React.useRef(Number.NEGATIVE_INFINITY);
+  // Whether the current stream has yet to deliver an event that moves.
+  const wheelStreamFreshRef = React.useRef(true);
   // The Slides scroller a trackpad pull locked, with the inline overflow on
   // its scroll axis to restore. Restored verbatim: React won't re-apply its
   // own value.
@@ -285,8 +290,7 @@ function usePullToDismiss({
       const viewport = slidesViewportRef?.current;
       if (!viewport) return true;
       const position = readTrackScroll(viewport, track.flow);
-      const towardStart = (track.flow === 'rtl' ? -signedDelta : signedDelta) > 0;
-      return towardStart
+      return overscrollsTrackStart(track.flow, signedDelta)
         ? position <= TRACK_EDGE_SLACK
         : position >= trackScrollMax(viewport, track.flow) - TRACK_EDGE_SLACK;
     },
@@ -297,6 +301,7 @@ function usePullToDismiss({
     pointerIdRef.current = null;
     directionRef.current = 'none';
     velocityHistoryRef.current = [];
+    lastTouchPointRef.current = { x: Number.NaN, y: Number.NaN };
     isPullingRef.current = false;
     // dragTargetRef is intentionally NOT cleared here — snapBack() and
     // clearTransform() still need it after cleanup runs in handlePointerUp.
@@ -316,7 +321,7 @@ function usePullToDismiss({
       );
 
       target.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
-      lastAppliedAlongRef.current = axis === 'vertical' ? y : x;
+      lastAppliedAlongRef.current = alongAxis(axis, x, y);
 
       // Publish the raw progress and let consumers decide how it maps to
       // visuals. Set it on both the content and the (separately portaled)
@@ -545,8 +550,8 @@ function usePullToDismiss({
     // One step of a touch drag, fed by both `pointermove` and `touchmove`:
     // where the browser starts a native pan (a vertical track's own axis),
     // the pull has to lock — and cancel that pan — from whichever arrives
-    // first. Idempotent: positions are absolute from the anchor. Returns
-    // whether the drag is a pull.
+    // first. The pair report the same point each frame, so the second is
+    // skipped. Returns whether the drag is a pull.
     const stepTouchPull = (clientX: number, clientY: number, timeStamp: number): boolean => {
       // Abort if zoom changed or zoom gesture started mid-pull
       if (getZoom() > 1 || el.hasAttribute('data-zooming')) {
@@ -569,8 +574,8 @@ function usePullToDismiss({
         if (
           axis !== 'none' &&
           track &&
-          trackPullAxis(track.flow) === axis &&
-          !isAtTrackEdge(track, axis === 'vertical' ? deltaY : deltaX)
+          trackAxis(track.flow) === axis &&
+          !isAtTrackEdge(track, alongAxis(axis, deltaX, deltaY))
         ) {
           axis = 'none';
         }
@@ -591,6 +596,9 @@ function usePullToDismiss({
       }
 
       const axis = directionRef.current;
+      const last = lastTouchPointRef.current;
+      if (isPullingRef.current && last.x === clientX && last.y === clientY) return true;
+      lastTouchPointRef.current = { x: clientX, y: clientY };
 
       // We're pulling — track velocity and apply visual feedback
       if (!isPullingRef.current) {
@@ -600,14 +608,15 @@ function usePullToDismiss({
         try {
           el.setPointerCapture(pointerIdRef.current!);
         } catch {
-          // The pointer already ended (the lock arrived via `touchmove`).
+          // `NotFoundError` for a pointer the engine no longer reports as
+          // active. Capture only keeps moves flowing past Content's edges;
+          // the pull works without it.
         }
       }
 
       const history = velocityHistoryRef.current;
-      const position = axis === 'vertical' ? clientY : clientX;
       if (history[history.length - 1]?.t !== timeStamp) {
-        history.push({ position, t: timeStamp });
+        history.push({ position: alongAxis(axis, clientX, clientY), t: timeStamp });
         if (history.length > VELOCITY_SAMPLES) history.shift();
       }
 
@@ -663,15 +672,17 @@ function usePullToDismiss({
     const handleTouchMove = (event: TouchEvent) => {
       if (pointerIdRef.current === null || event.touches.length !== 1) return;
       const touch = event.touches[0]!;
-      if (stepTouchPull(touch.clientX, touch.clientY, event.timeStamp)) {
+      // Not cancelable once a native pan has begun; its `pointercancel`
+      // snaps the pull back.
+      if (stepTouchPull(touch.clientX, touch.clientY, event.timeStamp) && event.cancelable) {
         event.preventDefault();
       }
     };
 
     // -----------------------------------------------------------------
-    // Trackpad pull-to-dismiss — a two-finger vertical swipe arrives as a
-    // stream of pixel-mode wheel events. Mirror the touch gesture: move the
-    // image with the swipe, then dismiss past the threshold or snap back.
+    // Trackpad pull-to-dismiss — a two-finger swipe arrives as a stream of
+    // pixel-mode wheel events. Mirror the touch gesture: move the image with
+    // the swipe, then dismiss past the threshold or snap back.
     // -----------------------------------------------------------------
     const WHEEL_IDLE_END = 90;
     // Wheel silence that ends a stream: in-gesture and momentum events arrive
@@ -682,6 +693,11 @@ function usePullToDismiss({
     // exceed the dismiss distance in one step) can't dismiss — trackpads emit
     // many small events per swipe.
     const MIN_WHEEL_EVENTS = 3;
+    // A trackpad swipe ramps up from a few px per event; Chrome reports a
+    // mouse-wheel notch as ~100px in pixel mode. Edge pulls along the track
+    // need a trackpad-sized first event, so spinning a wheel past a vertical
+    // gallery's last slide pages nowhere instead of closing.
+    const WHEEL_EDGE_START_MAX = 40;
     // A locked pull listens to its own axis only. Events at least this ratio
     // off-axis (above the jitter floor) are foreign — a flick across the pull
     // or its momentum tail, never part of the gesture.
@@ -773,6 +789,11 @@ function usePullToDismiss({
     const handleWheel = (event: WheelEvent) => {
       const wheelGap = event.timeStamp - lastWheelTimeRef.current;
       lastWheelTimeRef.current = event.timeStamp;
+      // A stream stays fresh until its first event that moves: some engines
+      // open a gesture with an all-zero event, which mustn't spend it.
+      if (wheelGap >= WHEEL_STREAM_GAP) wheelStreamFreshRef.current = true;
+      const freshStream = wheelStreamFreshRef.current;
+      if (event.deltaX !== 0 || event.deltaY !== 0) wheelStreamFreshRef.current = false;
       // Already committed to dismissing — ignore the momentum tail.
       if (wheelDismissedRef.current) {
         scheduleSlidesUnlock();
@@ -831,15 +852,17 @@ function usePullToDismiss({
         // gesture that starts at the edge and pushes past it, mirroring touch
         // overscroll. Fresh matters: a stream that browsed onto the last
         // slide, momentum included, must not carry on into a close. Streams
-        // claimed by a Slides scroll are already latched above; the gap
-        // check covers one that reached the edge without scrolling.
+        // claimed by a Slides scroll are already latched above; freshness
+        // covers one whose earlier events were dropped before reaching here
+        // (outside Stage, pinch, while zoomed).
         const track = slidesTrack();
-        const alongTrack = track !== null && trackPullAxis(track.flow) === axis;
-        const fingerDelta = -(axis === 'vertical' ? event.deltaY : event.deltaX);
+        const alongTrack = track !== null && trackAxis(track.flow) === axis;
+        const fingerDelta = -alongAxis(axis, event.deltaX, event.deltaY);
         const edgePull =
           track !== null &&
           alongTrack &&
-          wheelGap >= WHEEL_STREAM_GAP &&
+          freshStream &&
+          Math.abs(fingerDelta) <= WHEEL_EDGE_START_MAX &&
           canPullAlong(axis, fingerDelta, track) &&
           isAtTrackEdge(track, fingerDelta);
         if (!isPullModeAxis(mode, axis) || (alongTrack && !edgePull)) {
@@ -884,8 +907,8 @@ function usePullToDismiss({
       // momentum tail lasting up to ~2s). Drop foreign events *without*
       // refreshing the idle timer, so the pull resolves ~90ms after the last
       // on-axis input instead of sitting shoved aside until the tail dies out.
-      const along = Math.abs(pullAxis === 'vertical' ? event.deltaY : event.deltaX);
-      const across = Math.abs(pullAxis === 'vertical' ? event.deltaX : event.deltaY);
+      const along = Math.abs(alongAxis(pullAxis, event.deltaX, event.deltaY));
+      const across = Math.abs(alongAxis(pullAxis, event.deltaY, event.deltaX));
       if (across > WHEEL_CROSS_AXIS_RATIO * along && across >= WHEEL_CROSS_AXIS_FLOOR) {
         return;
       }
@@ -901,7 +924,7 @@ function usePullToDismiss({
       wheelCountRef.current += 1;
       applyTransform(pullAxis, wheelPullXRef.current, wheelPullYRef.current);
 
-      const pulled = pullAxis === 'vertical' ? wheelPullYRef.current : wheelPullXRef.current;
+      const pulled = alongAxis(pullAxis, wheelPullXRef.current, wheelPullYRef.current);
       if (Math.abs(pulled) >= DISMISS_DISTANCE && wheelCountRef.current >= MIN_WHEEL_EVENTS) {
         finishWheel(true);
       }

@@ -282,9 +282,12 @@ describe('pull edge rule', () => {
     expect(isPullModeAxis('horizontal', 'vertical')).toBe(false);
   });
 
-  it('falls back to the other axis when the track refuses the dominant one', () => {
-    expect(resolvePullLockAxis('both', 8, -20, 6, track('ttb', 1))).toBe('horizontal');
-    expect(resolvePullLockAxis('both', 3, -20, 6, track('ttb', 1))).toBe('none');
+  it('leaves a diagonal swipe to the gallery instead of pulling on its minor axis', () => {
+    expect(resolvePullLockAxis('vertical', 8, 6, 6, track('ltr', 1))).toBe('none');
+    expect(resolvePullLockAxis('vertical', -15, 6, 6, track('ltr', 1))).toBe('none');
+    expect(resolvePullLockAxis('vertical', 12, 8, 6, null)).toBe('none');
+    expect(resolvePullLockAxis('both', 8, -20, 6, track('ttb', 1))).toBe('none');
+    expect(resolvePullLockAxis('both', 20, -8, 6, track('ttb', 1))).toBe('horizontal');
     expect(resolvePullLockAxis('vertical', 2, -20, 6, track('ttb', 1))).toBe('none');
     expect(resolvePullLockAxis('vertical', 2, 20, 6, track('ttb', 0))).toBe('vertical');
   });

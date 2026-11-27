@@ -4,7 +4,7 @@ import * as React from 'react';
 
 import { LightboxContentCssVars } from './lightbox-css-vars';
 import { LightboxContentDataAttributes } from './lightbox-data-attributes';
-import { trackFlow } from './lightbox-direction';
+import { trackFlow, type LightboxPullToClose } from './lightbox-direction';
 import type { PullMode, PullTrack } from './pull-math';
 import { useLightboxContext } from './lightbox-context';
 import { useLightboxPortalContext } from './lightbox-portal';
@@ -112,7 +112,7 @@ interface LightboxContentProps extends React.ComponentPropsWithRef<'div'> {
    * first mounts with this on — pass `false` to skip that download.
    * @default true
    */
-  pullToClose?: boolean | 'vertical' | 'horizontal' | 'both';
+  pullToClose?: LightboxPullToClose;
 }
 
 const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
@@ -246,7 +246,10 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
     const pullMode: PullMode | null = pullToClose === true ? 'vertical' : pullToClose || null;
     // Read by the pull when it locks; a ref so navigation never churns its listeners.
     const pullTrackRef = React.useRef<PullTrack | null>(null);
-    pullTrackRef.current = { flow: trackFlow(orientation, dir), activeIndex, itemCount, loop };
+    const pullFlow = trackFlow(orientation, dir);
+    useLayoutEffect(() => {
+      pullTrackRef.current = { flow: pullFlow, activeIndex, itemCount, loop };
+    }, [pullFlow, activeIndex, itemCount, loop]);
     // The active slide's live zoom level comes from the Root-owned bridge; the
     // callback identity is stable (reads a ref) so the pull effect never churns.
     const getZoom = React.useCallback(() => activeZoomRef.current?.getZoom() ?? 1, [activeZoomRef]);

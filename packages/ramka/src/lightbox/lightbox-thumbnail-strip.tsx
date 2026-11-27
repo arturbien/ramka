@@ -25,7 +25,13 @@ import {
   trackTransform,
   trackTransformKeyframes,
 } from './lightbox-thumbnail-strip-geometry';
-import { inlineTrackTranslateX, readTrackScroll, trackFlow } from './lightbox-direction';
+import {
+  inlineTrackTranslateX,
+  readTrackScroll,
+  trackClientSize,
+  trackFlow,
+  trackScrollMax,
+} from './lightbox-direction';
 import { mergeProps } from '../render/merge-props';
 import { useRender } from '../render/use-render';
 
@@ -230,7 +236,7 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
         // While the active slide is zoomed the scaled media extends the Slides
         // scroller's scrollable overflow (`Lightbox.Zoom` never clips), and a
         // ScrollTimeline maps progress over that *whole* range — the grown
-        // `scrollWidth` re-maps the unchanged scrollLeft to a smaller progress
+        // scroll range re-maps the unchanged position to a smaller progress
         // and the track drifts as if the user were scrolling. Snap positions do
         // not move, so fall back to the measured JS mirror until zoom rests
         // (see the `data-zoomed` observer below, which re-arms on unzoom).
@@ -452,7 +458,7 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
     // layout pass, which runs after this child's layout effects.
     //
     // Unzoom waits for the scroll range to shrink back before re-arming:
-    // WebKit keeps the zoomed media's overflow in `scrollWidth` for a few
+    // WebKit keeps the zoomed media's overflow in the scroll range for a few
     // frames after the transform lands at rest, and a timeline armed in that
     // window maps the last slide short of progress 1 (the strip visibly
     // drifts, then snaps). The clamped JS mirror holds the track meanwhile.
@@ -460,7 +466,7 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
       const dialog = dialogElementRef.current;
       if (!dialog || typeof MutationObserver !== 'function') return;
 
-      let baseline: { scrollWidth: number; clientWidth: number } | null = null;
+      let baseline: { scrollMax: number; clientSize: number } | null = null;
       let settleRaf = 0;
       const cancelSettle = () => {
         if (settleRaf !== 0) cancelAnimationFrame(settleRaf);
@@ -479,7 +485,9 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
           cancelSettle();
           if (zoomedRef.current) return;
           const slides = slidesViewportRef.current;
-          baseline = slides ? { scrollWidth: slides.scrollWidth, clientWidth: slides.clientWidth } : null;
+          baseline = slides
+            ? { scrollMax: trackScrollMax(slides, slidesFlow), clientSize: trackClientSize(slides, slidesFlow) }
+            : null;
           zoomedRef.current = true;
           reattachRef.current?.();
           return;
@@ -492,8 +500,8 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
           const settled =
             !slides ||
             !baseline ||
-            slides.clientWidth !== baseline.clientWidth ||
-            slides.scrollWidth <= baseline.scrollWidth ||
+            trackClientSize(slides, slidesFlow) !== baseline.clientSize ||
+            trackScrollMax(slides, slidesFlow) <= baseline.scrollMax ||
             performance.now() - start > 1000;
           if (settled) unzoom();
           else settleRaf = requestAnimationFrame(waitForRange);
@@ -513,7 +521,7 @@ const LightboxThumbnailStrip = React.forwardRef<HTMLDivElement, LightboxThumbnai
         cancelSettle();
         zoomedRef.current = false;
       };
-    }, [dialogElementRef, slidesViewportRef]);
+    }, [dialogElementRef, slidesViewportRef, slidesFlow]);
 
     const selectIndex = React.useCallback(
       (index: number, options?: LightboxThumbnailStripSelectOptions) => {

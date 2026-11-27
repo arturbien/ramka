@@ -1108,6 +1108,43 @@ describe('Lightbox.Slides', () => {
 
         touchDrag(screen.getByTestId('img-0'), content, 0, 20);
         expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 240);
+
+        viewport.scrollTop = 20;
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('leaves a diagonal swipe between slides to the gallery', () => {
+        render(<GestureLightbox />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 8);
+        swipeTo(viewport, 3);
+        endScroll(viewport);
+
+        touchDrag(screen.getByTestId('img-3'), content, -8, 6);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 184, 212);
+
+        touchDrag(screen.getByTestId('img-3'), content, 2, 20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('"both" leaves a diagonal swipe between vertical slides to the gallery', () => {
+        render(<GestureLightbox orientation="vertical" pullToClose="both" />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 8, WIDTH, 'ttb');
+        swipeTo(viewport, 1, WIDTH, 'ttb');
+        endScroll(viewport);
+
+        touchDrag(screen.getByTestId('img-1'), content, 8, -20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 216, 160);
+
+        touchDrag(screen.getByTestId('img-1'), content, 20, -8);
+        expect(content).toHaveAttribute('data-pulling');
       });
 
       it('never pulls along a looping track', () => {
@@ -1141,6 +1178,10 @@ describe('Lightbox.Slides', () => {
 
         touchDrag(screen.getByTestId('img-0'), content, 20, 0);
         expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 240, 200);
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).toHaveAttribute('data-pulling');
       });
 
       it('"horizontal" on a horizontal track pulls past the first slide in the reading direction', () => {
@@ -1228,7 +1269,39 @@ describe('Lightbox.Slides', () => {
         }
       });
 
-      it('a trackpad edge pull never continues a stream that is already scrolling', () => {
+      it('a trackpad edge pull needs the first moving event of its stream', () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+          render(<GestureLightbox orientation="vertical" />);
+          const content = screen.getByTestId('content');
+          setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
+          const img = screen.getByTestId('img-0');
+          const stream = (lead: () => void) => {
+            act(() => {
+              lead();
+              for (let i = 0; i < 4; i++) {
+                vi.advanceTimersByTime(20);
+                dispatchTrackpadWheel(img, 0, -10);
+              }
+            });
+          };
+
+          // The stream's opening event was a pinch, dropped before the edge rule.
+          stream(() => dispatchTrackpadWheel(img, 0, -10, true));
+          expect(content).not.toHaveAttribute('data-pulling');
+          act(() => {
+            vi.advanceTimersByTime(300);
+          });
+
+          // An all-zero opening event doesn't spend the stream.
+          stream(() => dispatchTrackpadWheel(img, 0, 0));
+          expect(content).toHaveAttribute('data-pulling');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('a mouse-wheel notch past the first slide never starts an edge pull', () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         try {
           render(<GestureLightbox orientation="vertical" />);
@@ -1238,15 +1311,12 @@ describe('Lightbox.Slides', () => {
 
           act(() => {
             for (let i = 0; i < 3; i++) {
-              dispatchTrackpadWheel(img, 0, 10);
-              vi.advanceTimersByTime(20);
-            }
-            for (let i = 0; i < 4; i++) {
-              dispatchTrackpadWheel(img, 0, -10);
-              vi.advanceTimersByTime(20);
+              dispatchTrackpadWheel(img, 0, -100);
+              vi.advanceTimersByTime(60);
             }
           });
           expect(content).not.toHaveAttribute('data-pulling');
+          expect(content).not.toHaveAttribute('data-pull-dismissing');
         } finally {
           vi.useRealTimers();
         }

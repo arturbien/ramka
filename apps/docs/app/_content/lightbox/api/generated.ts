@@ -81,7 +81,7 @@ export const generatedProps: Record<string, PropRow[]> = {
       name: "orientation",
       type: "LightboxOrientation",
       default: "'horizontal'",
-      description: "The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top to bottom (a Reels / Shorts style feed): swipes, the wheel and Page Up / Page Down move between slides, and the thumbnail strip follows the vertical scroll. Reading direction doesn't mirror a vertical track.\n\nPull-to-dismiss along the same axis only starts at the first or last slide, so a swipe is never mistaken for a pull; see `Lightbox.Content` `pullToClose`.",
+      description: "The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top to bottom (a Reels / Shorts style feed): swipes, the wheel and the Up / Down arrows move between slides, and the thumbnail strip follows the vertical scroll. Reading direction doesn't mirror a vertical track.\n\nPull-to-dismiss along the same axis only starts at the first or last slide, so a swipe is never mistaken for a pull; see `Lightbox.Content` `pullToClose`.",
     },
     {
       name: "viewTransition",
@@ -183,7 +183,7 @@ export const generatedProps: Record<string, PropRow[]> = {
     },
     {
       name: "pullToClose",
-      type: "boolean | 'vertical' | 'horizontal' | 'both'",
+      type: "LightboxPullToClose",
       default: "true",
       description: "Enable pull-to-close on touch and trackpad wheel, along the given axes (`true` is `'vertical'`). Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Along a `Lightbox.Slides` track a pull only starts as an overscroll past the first or last slide (never on `loop`; on a trackpad, only from a new swipe started at the edge), so swiping between slides never closes; across the track it starts anywhere. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.",
     },
@@ -640,7 +640,7 @@ export const generatedAttributes: Record<string, AttrRow[]> = {
     },
     {
       name: "data-orientation",
-      description: "`horizontal` or `vertical`, from Root `orientation`. Lays chrome (Prev/Next, counters) out along the track.",
+      description: "`horizontal` or `vertical`, from Root `orientation`. For styling chrome (Prev/Next, counters) along the track.",
     },
   ],
   "api-stage": [

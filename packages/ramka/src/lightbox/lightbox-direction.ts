@@ -23,6 +23,12 @@ export type TextDirection = 'ltr' | 'rtl';
 export type LightboxOrientation = 'horizontal' | 'vertical';
 
 /**
+ * `Lightbox.Content` `pullToClose`: off, `true` (vertical), one axis, or
+ * `'both'` for whichever axis the drag commits to.
+ */
+export type LightboxPullToClose = boolean | LightboxOrientation | 'both';
+
+/**
  * Which way a slides track advances: along the inline axis in either reading
  * direction, or top to bottom (`ttb`) for a vertical track.
  */
@@ -30,6 +36,19 @@ export type TrackFlow = TextDirection | 'ttb';
 
 export function trackFlow(orientation: LightboxOrientation, dir: TextDirection): TrackFlow {
   return orientation === 'vertical' ? 'ttb' : dir;
+}
+
+export function trackAxis(flow: TrackFlow): LightboxOrientation {
+  return flow === 'ttb' ? 'vertical' : 'horizontal';
+}
+
+/**
+ * Whether a physical drag delta along the track (`+` = right / down) pulls
+ * content past the track's start edge rather than its end. RTL starts on the
+ * right, so a leftward drag overscrolls its start.
+ */
+export function overscrollsTrackStart(flow: TrackFlow, physicalDelta: number): boolean {
+  return (flow === 'rtl' ? -physicalDelta : physicalDelta) > 0;
 }
 
 /**

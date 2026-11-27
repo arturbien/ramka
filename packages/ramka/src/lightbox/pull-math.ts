@@ -5,7 +5,13 @@
  */
 
 import { clamp, round, type GestureAxis } from './gesture-shared';
-import type { TrackFlow } from './lightbox-direction';
+import {
+  overscrollsTrackStart,
+  trackAxis,
+  type LightboxOrientation,
+  type LightboxPullToClose,
+  type TrackFlow,
+} from './lightbox-direction';
 
 export type { GestureAxis } from './gesture-shared';
 
@@ -93,10 +99,10 @@ export function computePullVelocity(samples: readonly { position: number; t: num
 }
 
 /** Axis a pull travels along once locked. */
-export type PullAxis = Exclude<GestureAxis, 'none'>;
+export type PullAxis = LightboxOrientation;
 
 /** Content `pullToClose` axes: one axis, or whichever the drag commits to. */
-export type PullMode = PullAxis | 'both';
+export type PullMode = Exclude<LightboxPullToClose, boolean>;
 
 export function isPullModeAxis(mode: PullMode, axis: PullAxis): boolean {
   return mode === 'both' || mode === axis;
@@ -117,24 +123,26 @@ export interface PullTrack {
  * slide, so swiping between slides never becomes a dismiss — never on a loop,
  * which has no edge, and always on a single slide, which has nowhere to go.
  */
-export function trackPullAxis(flow: TrackFlow): PullAxis {
-  return flow === 'ttb' ? 'vertical' : 'horizontal';
-}
-
 export function canPullAlong(axis: PullAxis, signedDelta: number, track: PullTrack | null): boolean {
-  if (!track || trackPullAxis(track.flow) !== axis) return true;
+  if (!track || trackAxis(track.flow) !== axis) return true;
   if (track.itemCount <= 1) return true;
   if (track.loop || signedDelta === 0) return false;
-  const towardStart = (track.flow === 'rtl' ? -signedDelta : signedDelta) > 0;
-  return towardStart ? track.activeIndex === 0 : track.activeIndex === track.itemCount - 1;
+  return overscrollsTrackStart(track.flow, signedDelta)
+    ? track.activeIndex === 0
+    : track.activeIndex === track.itemCount - 1;
+}
+
+/** The component of an `(x, y)` delta along `axis`. */
+export function alongAxis(axis: PullAxis, x: number, y: number): number {
+  return axis === 'vertical' ? y : x;
 }
 
 /**
  * Direction lock for a touch pull. `'pending'` until the drag travels past
- * `lockDistance`; then the dominant axis when the mode and edge rule allow it,
- * else the other axis once it alone has travelled past `lockDistance` (a
- * diagonal drag off a track that refuses its dominant axis), else `'none'` —
- * the gesture is not a pull.
+ * `lockDistance`; then the dominant axis when the mode and edge rule allow
+ * it, else `'none'` — the gesture is not a pull. Never the minor axis: a
+ * diagonal swipe between slides belongs to the gallery, and taking it over
+ * would cancel the swipe.
  */
 export function resolvePullLockAxis(
   mode: PullMode,
@@ -143,14 +151,9 @@ export function resolvePullLockAxis(
   lockDistance: number,
   track: PullTrack | null,
 ): PullAxis | 'none' | 'pending' {
-  const dominant = resolveDragAxis(deltaX, deltaY, lockDistance);
-  if (dominant === 'none') return 'pending';
-  const allowed = (axis: PullAxis) =>
-    isPullModeAxis(mode, axis) && canPullAlong(axis, axis === 'vertical' ? deltaY : deltaX, track);
-  if (allowed(dominant)) return dominant;
-  const other: PullAxis = dominant === 'vertical' ? 'horizontal' : 'vertical';
-  const otherTravel = Math.abs(other === 'vertical' ? deltaY : deltaX);
-  return otherTravel >= lockDistance && allowed(other) ? other : 'none';
+  const axis = resolveDragAxis(deltaX, deltaY, lockDistance);
+  if (axis === 'none') return 'pending';
+  return isPullModeAxis(mode, axis) && canPullAlong(axis, alongAxis(axis, deltaX, deltaY), track) ? axis : 'none';
 }
 
 /**
@@ -167,13 +170,13 @@ export function resolveDragAxis(deltaX: number, deltaY: number, lockDistance: nu
  * threshold, or flicked fast enough in the same direction as the drag.
  */
 export function shouldDismissPull(
-  deltaY: number,
+  delta: number,
   velocity: number,
   dismissDistance: number,
   dismissVelocity: number,
 ): boolean {
-  const sameDirection = (deltaY > 0 && velocity > 0) || (deltaY < 0 && velocity < 0);
-  return Math.abs(deltaY) >= dismissDistance || (Math.abs(velocity) >= dismissVelocity && sameDirection);
+  const sameDirection = (delta > 0 && velocity > 0) || (delta < 0 && velocity < 0);
+  return Math.abs(delta) >= dismissDistance || (Math.abs(velocity) >= dismissVelocity && sameDirection);
 }
 
 /**

@@ -13,7 +13,7 @@ import * as React from 'react';
 // address bar and resizing the viewport over the open viewer.
 //
 // Touches that start on the active media are already covered: pull-to-dismiss
-// preventDefaults their vertical touchmoves once the drag locks vertical. But
+// preventDefaults their touchmoves once the drag locks as a pull. But
 // the pull deliberately ignores interactive chrome (Close / Prev / Next /
 // links / `[data-ramka-no-pull]`), so a drag starting on the close button had
 // no one canceling its moves — and the bar expanded.
@@ -56,11 +56,7 @@ function canScrollVertically(el: HTMLElement, deltaY: number): boolean {
  * the vertical pan. Checked once at direction lock — iOS decides a gesture's
  * scroll target at its start, so the answer is stable for the whole drag.
  */
-function chainCanScrollVertically(
-  target: EventTarget | null,
-  host: HTMLElement,
-  deltaY: number,
-): boolean {
+function chainCanScrollVertically(target: EventTarget | null, host: HTMLElement, deltaY: number): boolean {
   let node = target instanceof Element ? target : null;
   while (node && node !== host) {
     if (node instanceof HTMLElement && canScrollVertically(node, deltaY)) {
@@ -130,9 +126,7 @@ function useTouchScrollContainment({ hostRef, disabled = false }: TouchScrollCon
           // Touch events keep the touchstart target for the whole gesture, so
           // walking from `event.target` inspects the chain iOS itself would
           // pick a scroller from.
-          decision = chainCanScrollVertically(event.target, host, deltaY)
-            ? 'allow'
-            : 'prevent';
+          decision = chainCanScrollVertically(event.target, host, deltaY) ? 'allow' : 'prevent';
         }
       }
 

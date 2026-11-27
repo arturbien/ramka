@@ -10,7 +10,7 @@ A vertical video feed: orientation="vertical" stacks the slides in a column you 
 import * as React from 'react';
 import Image from 'next/image';
 import * as Lightbox from '@ramka/react/lightbox';
-import { ChevronDown, ChevronUp, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pause, Play, Volume2, VolumeX, X } from 'lucide-react';
 
 import { ExampleShell } from '../../../../_components/example-shell';
 import {
@@ -32,6 +32,7 @@ import { bbbPoster, edPoster, sintelPoster, tosPoster } from '../film-trailers/i
  *
  * Only the active reel plays, and only once the open morph has finished
  * (`onOpenChangeComplete`), so the poster frame stays still for the morph.
+ * A pause belongs to one reel: moving to another clears it.
  */
 const reels = [
   {
@@ -73,21 +74,18 @@ const FRAME_HEIGHT = 1920;
 function ReelVideo({
   reel,
   playing,
+  paused,
   muted,
+  onTogglePause,
 }: {
   reel: (typeof reels)[number];
   /** Active reel, after the open morph has finished. */
   playing: boolean;
+  paused: boolean;
   muted: boolean;
+  onTogglePause: () => void;
 }) {
   const videoRef = React.useRef<HTMLVideoElement>(null);
-  const [paused, setPaused] = React.useState(false);
-  // A reel you scroll away from starts playing again when you come back.
-  const [wasPlaying, setWasPlaying] = React.useState(playing);
-  if (wasPlaying !== playing) {
-    setWasPlaying(playing);
-    if (!playing) setPaused(false);
-  }
 
   React.useEffect(() => {
     const el = videoRef.current;
@@ -115,7 +113,7 @@ function ReelVideo({
           muted
           loop
           preload="metadata"
-          onClick={() => setPaused((value) => !value)}
+          onClick={onTogglePause}
           className="object-cover"
         />
       </Lightbox.Media>
@@ -138,6 +136,9 @@ export default function ReelsPage() {
   const [activeId, setActiveId] = React.useState<string | null>(null);
   const [ready, setReady] = React.useState(false);
   const [muted, setMuted] = React.useState(true);
+  const [pausedId, setPausedId] = React.useState<string | null>(null);
+  const activePaused = activeId !== null && pausedId === activeId;
+  const togglePause = (id: string) => setPausedId((current) => (current === id ? null : id));
 
   return (
     <ExampleShell
@@ -160,9 +161,14 @@ export default function ReelsPage() {
       <Lightbox.Root
         orientation="vertical"
         itemIds={itemIds}
-        onValueChange={(id) => setActiveId(id)}
+        onValueChange={(id) => {
+          setActiveId(id);
+          setPausedId(null);
+        }}
         onOpenChange={(open) => {
-          if (!open) setReady(false);
+          if (open) return;
+          setReady(false);
+          setPausedId(null);
         }}
         onOpenChangeComplete={(open) => setReady(open)}
       >
@@ -217,7 +223,13 @@ export default function ReelsPage() {
                     aria-label={`${index + 1} of ${reels.length}`}
                     className="flex items-center justify-center [container-type:size]"
                   >
-                    <ReelVideo reel={reel} playing={ready && activeId === reel.id} muted={muted} />
+                    <ReelVideo
+                      reel={reel}
+                      playing={ready && activeId === reel.id}
+                      paused={pausedId === reel.id}
+                      muted={muted}
+                      onTogglePause={() => togglePause(reel.id)}
+                    />
                   </Lightbox.Item>
                 </Lightbox.Slide>
               ))}
@@ -227,8 +239,22 @@ export default function ReelsPage() {
               <button
                 type="button"
                 className={lightboxChromeButton}
-                aria-label={muted ? 'Unmute' : 'Mute'}
-                aria-pressed={!muted}
+                aria-label="Pause"
+                aria-pressed={activePaused}
+                disabled={activeId === null}
+                onClick={() => activeId !== null && togglePause(activeId)}
+              >
+                {activePaused ? (
+                  <Play aria-hidden className="h-[18px] w-[18px] fill-current" strokeWidth={2.25} />
+                ) : (
+                  <Pause aria-hidden className="h-[18px] w-[18px] fill-current" strokeWidth={2.25} />
+                )}
+              </button>
+              <button
+                type="button"
+                className={lightboxChromeButton}
+                aria-label="Mute"
+                aria-pressed={muted}
                 onClick={() => setMuted((value) => !value)}
               >
                 {muted ? (

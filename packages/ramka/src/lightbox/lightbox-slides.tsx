@@ -45,18 +45,18 @@ import { useRender } from '../render/use-render';
  *   iOS-Photos style). Slides are usually one viewport wide; they may also be
  *   content-sized (snug around media) as long as snap offsets are measurable.
  *
- * Index sync uses **offset geometry** (`offsetLeft` / `offsetWidth`) — reliable
- * inside a `<dialog>`/portal on mobile Safari, unlike `getBoundingClientRect`.
+ * Index sync uses **offset geometry** (`offsetLeft` / `offsetWidth`, or the
+ * top / height pair on a vertical track) — reliable inside a `<dialog>`/portal
+ * on mobile Safari, unlike `getBoundingClientRect`.
  * The scroller is `position: relative` so it is the slides' `offsetParent`;
  * measurements also subtract a shared ancestor inset when it is not:
  *
- *   offsets[i] = inlineStart(slideᵢ) + widthᵢ/2 − clientWidth/2
- *   index      = nearest offsets[i] to the inline scroll position
- *   (uniform full-bleed tracks still use the O(1) round((inline−base)/step) path)
+ *   offsets[i] = trackStart(slideᵢ) + sizeᵢ/2 − clientSize/2
+ *   index      = nearest offsets[i] to the track scroll position
+ *   (uniform full-bleed tracks still use the O(1) round((position−base)/step) path)
  *
  * Positions are **track** positions (distance from the track's start edge), so
- * index order and position order agree in every direction. A vertical track
- * measures `offsetTop` / `offsetHeight` instead. `lightbox-direction.ts`
+ * index order and position order agree in every direction. `lightbox-direction.ts`
  * converts to and from physical `scrollLeft` (negative under RTL) or
  * `scrollTop`.
  *
@@ -157,9 +157,8 @@ interface LightboxSlidesEngineProps extends LightboxSlidesProps {
  * finished — used only in engines without a *reliable* `scrollend` (Safari
  * < 17.4 has none; Gecko advertises it but often never fires it after a wheel
  * scroll settles through snap — see `scrollendReliable`). Must not run
- * alongside a reliable `scrollend`: a trackpad swipe that turns from
- * horizontal to vertical stops producing `scroll` events
- * (`overflow-y: hidden`) while the gesture is still down, and unlocking on
+ * alongside a reliable `scrollend`: a trackpad swipe that turns across
+ * the track stops producing `scroll` events (the cross axis is hidden) while the gesture is still down, and unlocking on
  * that quiet gap lets pull-to-dismiss start mid-swipe. `scrollend` fires when
  * the user has released and the scroller is at rest.
  */
@@ -278,7 +277,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
      * until the next gesture that happened to scroll. While set, the idle
      * fallback runs even in `scrollend` engines. Safe: all fingers are up, so
      * any further scroll events are pure momentum and a quiet gap after them
-     * IS a settle — the trackpad hazard (a swipe turning vertical mid-gesture)
+     * IS a settle — the trackpad hazard (a swipe turning across the track mid-gesture)
      * cannot apply, and wheel input never sets this flag. `scrollend` stays
      * the fast path; the quiet-gap timer is the guaranteed release. Cleared
      * when the next touch sequence starts, so an in-progress drag keeps
@@ -553,7 +552,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       // Scrolling has fully stopped: unlock and reconcile the marker to the
       // resting position (in case a fling ended between two derived slides).
       // True once a real `scroll` event has fired for the current lock. Touch
-      // can lock speculatively (horizontal slide at 1×) with no compositor
+      // can lock speculatively (a slide along the track at 1×) with no compositor
       // scroll — and then nothing emits `scrollend`.
       let sawScrollSinceLock = false;
       let frame = 0;
@@ -591,7 +590,7 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
         window.clearTimeout(idleTimerRef.current);
         idleTimerRef.current = 0;
         // `scrollend` is the settle signal (user released, scroller at rest).
-        // A quiet gap is not: turning a trackpad swipe vertical stops `scroll`
+        // A quiet gap is not: turning a trackpad swipe across the track stops `scroll`
         // events without ending the gesture. Only engines without a *reliable*
         // `scrollend` (Safari < 17.4, Firefox — see above) fall back to idle —
         // unless a trackpad pinch aborted the swipe (`scrollend` often never

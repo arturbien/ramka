@@ -134,8 +134,8 @@ interface LightboxRootProps<Payload = unknown> {
   dir?: TextDirection;
   /**
    * The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top
-   * to bottom (a Reels / Shorts style feed): swipes, the wheel and Page Up /
-   * Page Down move between slides, and the thumbnail strip follows the
+   * to bottom (a Reels / Shorts style feed): swipes, the wheel and the
+   * Up / Down arrows move between slides, and the thumbnail strip follows the
    * vertical scroll. Reading direction doesn't mirror a vertical track.
    *
    * Pull-to-dismiss along the same axis only starts at the first or last

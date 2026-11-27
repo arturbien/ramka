@@ -65,7 +65,7 @@ export enum LightboxContentDataAttributes {
   zooming = 'data-zooming',
   /** Present when content zoom is greater than 1× (held through zoom-out animation). */
   zoomed = 'data-zoomed',
-  /** `horizontal` or `vertical`, from Root `orientation`. Lays chrome (Prev/Next, counters) out along the track. */
+  /** `horizontal` or `vertical`, from Root `orientation`. For styling chrome (Prev/Next, counters) along the track. */
   orientation = 'data-orientation',
 }
 
