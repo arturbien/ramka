@@ -71,6 +71,7 @@ function ReelVideo({
   preload,
   muted,
   onTogglePause,
+  morphRef,
 }: {
   reel: (typeof reels)[number];
   /** Active reel, after the open morph has finished. */
@@ -79,6 +80,7 @@ function ReelVideo({
   preload: 'auto' | 'metadata';
   muted: boolean;
   onTogglePause: () => void;
+  morphRef: (node: HTMLElement | null) => void;
 }) {
   const videoRef = React.useRef<HTMLVideoElement>(null);
 
@@ -96,11 +98,16 @@ function ReelVideo({
 
   return (
     // Same box Media computes for itself, so the overlays line up with the frame.
-    <div className="relative" style={{ width: `min(100cqw, calc(100cqh * ${FRAME_WIDTH / FRAME_HEIGHT}))` }}>
+    // It is the morph target, so the caption travels with the video.
+    <div
+      ref={morphRef}
+      className="relative overflow-hidden md:rounded-xl"
+      style={{ width: `min(100cqw, calc(100cqh * ${FRAME_WIDTH / FRAME_HEIGHT}))` }}
+    >
       <Lightbox.Media
         width={FRAME_WIDTH}
         height={FRAME_HEIGHT}
-        className="overflow-hidden bg-black bg-cover bg-center md:rounded-xl"
+        className="bg-black bg-cover bg-center"
         style={{ backgroundImage: `url(${reel.poster.src})` }}
       >
         <video
@@ -125,7 +132,7 @@ function ReelVideo({
           </div>
         </div>
       ) : null}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-16 text-white md:rounded-b-xl">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-16 text-white">
         <div className="text-sm font-semibold">{reel.author}</div>
         <div className="text-sm text-white/80">{reel.caption}</div>
       </div>
@@ -186,8 +193,9 @@ export default function ReelsPage() {
             <Lightbox.Trigger
               key={reel.id}
               itemId={reel.id}
-              // Hard-cut open (poster → video poster), dissolve on close (live frame → tile).
-              crossfade="close"
+              // The tile and the reel each carry their own caption overlay, so
+              // dissolve between them both ways rather than stretching one.
+              crossfade="both"
               // Breathing room for scrollTriggerIntoView: `block: 'nearest'` would
               // otherwise leave the tile flush with the viewport edge.
               className={`group relative block scroll-my-12 cursor-pointer overflow-hidden rounded-xl border-none bg-transparent p-0 ${triggerFocusClass}`}
@@ -203,9 +211,12 @@ export default function ReelsPage() {
                     className="block aspect-[9/16] w-full object-cover"
                     loading="lazy"
                   />
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-2 pb-2 pt-8 text-xs font-medium text-white">
-                    <Play aria-hidden className="h-3 w-3 fill-current" />
-                    {reel.author}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 pb-2 pt-8 text-start text-xs text-white">
+                    <div className="flex items-center gap-1 font-semibold">
+                      <Play aria-hidden className="h-3 w-3 fill-current" />
+                      {reel.author}
+                    </div>
+                    <div className="truncate text-white/80">{reel.caption}</div>
                   </div>
                 </div>
               )}
@@ -235,14 +246,17 @@ export default function ReelsPage() {
                     aria-label={`${index + 1} of ${reels.length}`}
                     className="flex items-center justify-center [container-type:size]"
                   >
-                    <ReelVideo
-                      reel={reel}
-                      playing={ready && activeId === reel.id}
-                      paused={pausedId === reel.id}
-                      preload={activeIndex !== -1 && Math.abs(index - activeIndex) <= 1 ? 'auto' : 'metadata'}
-                      muted={muted}
-                      onTogglePause={() => togglePause(reel.id)}
-                    />
+                    {({ morphRef }) => (
+                      <ReelVideo
+                        reel={reel}
+                        playing={ready && activeId === reel.id}
+                        paused={pausedId === reel.id}
+                        preload={activeIndex !== -1 && Math.abs(index - activeIndex) <= 1 ? 'auto' : 'metadata'}
+                        muted={muted}
+                        onTogglePause={() => togglePause(reel.id)}
+                        morphRef={morphRef}
+                      />
+                    )}
                   </Lightbox.Item>
                 </Lightbox.Slide>
               ))}
