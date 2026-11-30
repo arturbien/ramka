@@ -127,7 +127,10 @@ function ReelVideo({
 }
 
 export default function ReelsPage() {
-  const [activeId, setActiveId] = React.useState<string | null>(null);
+  // Root starts on the first item, and opening that one isn't a change, so
+  // there's no `onValueChange` until the viewer moves.
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const activeId = selectedId ?? reels[0]!.id;
   const [ready, setReady] = React.useState(false);
   const [muted, setMuted] = React.useState(true);
   const [pausedId, setPausedId] = React.useState<string | null>(null);
@@ -161,7 +164,7 @@ export default function ReelsPage() {
           { type: 'onOpenComplete', behavior: 'instant' },
         ]}
         onValueChange={(id) => {
-          setActiveId(id);
+          setSelectedId(id);
           setPausedId(null);
         }}
         onOpenChange={(open) => {

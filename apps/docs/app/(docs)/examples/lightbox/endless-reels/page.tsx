@@ -1,0 +1,390 @@
+'use client';
+
+import * as React from 'react';
+import Image from 'next/image';
+import * as Lightbox from '@ramka/react/lightbox';
+import { ChevronDown, ChevronUp, LoaderCircle, Pause, Play, Volume2, VolumeX, X } from 'lucide-react';
+
+import { ExampleShell } from '../../../../_components/example-shell';
+import {
+  lightboxChromeButton,
+  lightboxChromeButtonMd,
+  triggerFocusClass,
+} from '../../../../_components/lightbox-chrome';
+import { prefetchClips } from './clip-prefetch';
+import { CLIPS, clipPoster, clipThumb, clipVideo, type Clip } from './clips';
+
+/**
+ * Endless reels — a vertical video feed that never runs out, where every
+ * reel is already moving when it scrolls in.
+ *
+ * The feed is paged like an API: the grid asks for the next page as its end
+ * nears, the open viewer as the active reel gets within `LOAD_AHEAD` of the
+ * last one. `Lightbox.VirtualSlides` keeps only the reels around the active
+ * one in the DOM, so the list can grow without limit.
+ *
+ * Instant playback comes from three things:
+ * - While you watch, the opening seconds of the reels around the active one
+ *   download into the HTTP cache, one at a time with the next reel first
+ *   (see `clip-prefetch.ts`), so a swipe starts from cache.
+ * - A reel plays as soon as most of it is on screen, mid-swipe, not after
+ *   the snap settles; leaving the screen rewinds it.
+ * - Hovering, pressing or focusing a tile primes its clip and the one after
+ *   it, so the open and the first swipe start from cache too.
+ *
+ * Each poster is the clip's opening frame, so nothing flashes between the
+ * still and the video.
+ */
+
+interface Reel {
+  id: string;
+  clip: Clip;
+}
+
+const PAGE_SIZE = 12;
+/** How close to the end (in reels) the viewer may get before the next page is requested. */
+const LOAD_AHEAD = 6;
+/** Simulated API latency. */
+const FETCH_DELAY_MS = 300;
+/** Share of a reel on screen at which it plays. Above half, so two never play at once. */
+const PLAY_RATIO = 0.6;
+
+const FRAME_WIDTH = 720;
+const FRAME_HEIGHT = 1280;
+
+/**
+ * Deterministic page contents: every page is the whole clip pool in a
+ * different order (7 and 11 are coprime with its length), so the feed never
+ * ends. In a real app this is whatever your API returns for `?page=n`.
+ */
+function buildPage(page: number): Reel[] {
+  return Array.from({ length: PAGE_SIZE }, (_, i) => {
+    const serial = page * PAGE_SIZE + i;
+    return { id: `reel-${serial}`, clip: CLIPS[(serial * 7 + page * 11) % CLIPS.length]! };
+  });
+}
+
+function fetchReelsPage(page: number): Promise<Reel[]> {
+  return new Promise((resolve) => {
+    window.setTimeout(() => resolve(buildPage(page)), FETCH_DELAY_MS);
+  });
+}
+
+function useReelFeed() {
+  const [reels, setReels] = React.useState<Reel[]>(() => buildPage(0));
+  const [loading, setLoading] = React.useState(false);
+  const nextPageRef = React.useRef(1);
+  const pendingRef = React.useRef(false);
+
+  const loadMore = React.useCallback(() => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setLoading(true);
+    const page = nextPageRef.current;
+    void fetchReelsPage(page).then((next) => {
+      nextPageRef.current = page + 1;
+      pendingRef.current = false;
+      setLoading(false);
+      setReels((prev) => [...prev, ...next]);
+    });
+  }, []);
+
+  return { reels, loading, loadMore };
+}
+
+function ReelVideo({
+  reel,
+  ready,
+  active,
+  paused,
+  muted,
+  onTogglePause,
+}: {
+  reel: Reel;
+  /** The open morph has finished. */
+  ready: boolean;
+  active: boolean;
+  paused: boolean;
+  muted: boolean;
+  onTogglePause: () => void;
+}) {
+  const videoRef = React.useRef<HTMLVideoElement>(null);
+  const [onScreen, setOnScreen] = React.useState(false);
+  const poster = clipPoster(reel.clip.id);
+
+  React.useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        setOnScreen(entry.intersectionRatio >= PLAY_RATIO);
+        if (!entry.isIntersecting) video.currentTime = 0;
+      },
+      { threshold: [0, PLAY_RATIO] },
+    );
+    observer.observe(video);
+    return () => observer.disconnect();
+  }, []);
+
+  const playing = ready && onScreen && !paused;
+  React.useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = muted;
+    if (playing) video.play().catch(() => {});
+    else video.pause();
+  }, [playing, muted]);
+
+  return (
+    // Same box Media computes for itself, so the overlays line up with the frame.
+    <div className="relative" style={{ width: `min(100cqw, calc(100cqh * ${FRAME_WIDTH / FRAME_HEIGHT}))` }}>
+      <Lightbox.Media
+        width={FRAME_WIDTH}
+        height={FRAME_HEIGHT}
+        className="overflow-hidden bg-black bg-cover bg-center md:rounded-xl"
+        style={{ backgroundImage: `url(${poster})` }}
+      >
+        <video
+          ref={videoRef}
+          src={clipVideo(reel.clip.id)}
+          poster={poster}
+          width={FRAME_WIDTH}
+          height={FRAME_HEIGHT}
+          playsInline
+          muted
+          loop
+          // Off-screen reels leave the network to the prefetcher; their own
+          // downloads would split its bandwidth.
+          preload={active ? 'auto' : 'none'}
+          aria-label={reel.clip.caption}
+          onClick={onTogglePause}
+          className="object-cover"
+        />
+      </Lightbox.Media>
+      {paused ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/40 text-white">
+            <Play aria-hidden className="h-7 w-7 fill-current" />
+          </div>
+        </div>
+      ) : null}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-16 text-white md:rounded-b-xl">
+        <div className="text-sm font-semibold">{reel.clip.author}</div>
+        <div className="text-sm text-white/80">{reel.clip.caption}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function EndlessReelsPage() {
+  const { reels, loading, loadMore } = useReelFeed();
+  // Root starts on the first item, and opening that one isn't a change, so
+  // there's no `onValueChange` until the viewer moves.
+  const [selected, setSelected] = React.useState<{ id: string; index: number } | null>(null);
+  const activeId = selected?.id ?? reels[0]!.id;
+  const activeIndex = selected?.index ?? 0;
+  const [open, setOpen] = React.useState(false);
+  const [ready, setReady] = React.useState(false);
+  const [muted, setMuted] = React.useState(true);
+  const [pausedId, setPausedId] = React.useState<string | null>(null);
+  const activePaused = pausedId === activeId;
+  const togglePause = (id: string) => setPausedId((current) => (current === id ? null : id));
+
+  const itemIds = React.useMemo(() => reels.map((reel) => reel.id), [reels]);
+
+  // The active reel is already loading itself; prime what comes after it,
+  // the next reel first.
+  const prefetchKey = open
+    ? [activeIndex + 1, activeIndex + 2, activeIndex - 1]
+        .map((index) => reels[index])
+        .filter((reel) => reel !== undefined)
+        .map((reel) => clipVideo(reel.clip.id))
+        .join(' ')
+    : '';
+  React.useEffect(() => {
+    if (open) prefetchClips(prefetchKey.split(' '));
+    else prefetchClips([]);
+  }, [open, prefetchKey]);
+  const countRef = React.useRef(reels.length);
+  React.useLayoutEffect(() => {
+    countRef.current = reels.length;
+  });
+
+  const sentinelRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver((entries) => entries[0]?.isIntersecting && loadMore(), {
+      rootMargin: '800px',
+    });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loadMore, reels.length]);
+
+  return (
+    <ExampleShell
+      title="Endless reels"
+      description={
+        <>
+          A vertical video feed that never runs out.{' '}
+          <code className="rounded bg-neutral-100 px-1 py-0.5 text-xs dark:bg-neutral-800">Lightbox.VirtualSlides</code>{' '}
+          keeps only the reels around the one you watch in the DOM, the next page loads as you near the end, and the
+          reels next to the active one preload, so each one is already playing as it scrolls in. Tap a reel to pause it.
+        </>
+      }
+    >
+      <Lightbox.Root
+        orientation="vertical"
+        itemIds={itemIds}
+        scrollTriggerIntoView={[
+          { type: 'onChange', behavior: 'instant' },
+          { type: 'onOpenComplete', behavior: 'instant' },
+        ]}
+        onValueChange={(id, { index }) => {
+          setSelected({ id, index });
+          setPausedId(null);
+          if (index >= countRef.current - LOAD_AHEAD) loadMore();
+        }}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen);
+          if (nextOpen) return;
+          setReady(false);
+          setPausedId(null);
+        }}
+        onOpenChangeComplete={(open) => setReady(open)}
+      >
+        <div className="grid max-w-xl grid-cols-3 gap-1 py-5">
+          {reels.map((reel, index) => {
+            const warm = () => {
+              if (open) return;
+              const following = reels[index + 1];
+              prefetchClips([clipVideo(reel.clip.id), ...(following ? [clipVideo(following.clip.id)] : [])]);
+            };
+            return (
+              <Lightbox.Trigger
+                key={reel.id}
+                itemId={reel.id}
+                crossfade="close"
+                onPointerEnter={warm}
+                onPointerDown={warm}
+                onFocus={warm}
+                className={`group relative block scroll-my-12 cursor-pointer overflow-hidden rounded-lg border-none bg-transparent p-0 ${triggerFocusClass}`}
+              >
+                {({ morphRef, imageRef }) => (
+                  <div
+                    ref={morphRef}
+                    className="relative overflow-hidden rounded-lg bg-neutral-200 dark:bg-neutral-800"
+                  >
+                    <Image
+                      ref={imageRef}
+                      src={clipThumb(reel.clip.id)}
+                      alt={`${reel.clip.author}: ${reel.clip.caption}`}
+                      width={FRAME_WIDTH}
+                      height={FRAME_HEIGHT}
+                      unoptimized
+                      loading="lazy"
+                      className="block aspect-[9/16] w-full object-cover"
+                    />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-2 pb-2 pt-8 text-xs font-medium text-white">
+                      <Play aria-hidden className="h-3 w-3 fill-current" />
+                      {reel.clip.author}
+                    </div>
+                  </div>
+                )}
+              </Lightbox.Trigger>
+            );
+          })}
+        </div>
+        <div ref={sentinelRef} className="flex h-16 max-w-xl items-center justify-center" aria-hidden>
+          <LoaderCircle
+            className={`h-5 w-5 animate-spin text-neutral-400 transition-opacity ${loading ? 'opacity-100' : 'opacity-0'}`}
+          />
+        </div>
+
+        <Lightbox.Portal>
+          <Lightbox.Backdrop className="lightbox-demo-backdrop fixed inset-0 bg-black" />
+          <Lightbox.Content
+            aria-label="Reels"
+            pullToClose="both"
+            className="lightbox-demo-content fixed inset-0 flex flex-col overscroll-contain outline-none"
+          >
+            <Lightbox.VirtualSlides
+              aria-roledescription="carousel"
+              aria-label="Reels"
+              preload={2}
+              className="flex-1 [&::-webkit-scrollbar]:hidden"
+            >
+              {(index, itemId) => {
+                const reel = reels[index]!;
+                return (
+                  <Lightbox.Slide className="h-full shrink-0 grow-0 basis-full md:py-4">
+                    {/* No Zoom here, so Item is the size container Media fits itself to. */}
+                    <Lightbox.Item
+                      index={index}
+                      itemId={itemId}
+                      aria-roledescription="slide"
+                      aria-label={`${index + 1} of ${reels.length}`}
+                      className="flex items-center justify-center [container-type:size]"
+                    >
+                      <ReelVideo
+                        reel={reel}
+                        ready={ready}
+                        active={index === activeIndex}
+                        paused={pausedId === itemId}
+                        muted={muted}
+                        onTogglePause={() => togglePause(itemId)}
+                      />
+                    </Lightbox.Item>
+                  </Lightbox.Slide>
+                );
+              }}
+            </Lightbox.VirtualSlides>
+
+            <div className="lightbox-demo-chrome-hide absolute end-3 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-30 flex gap-2">
+              <button
+                type="button"
+                className={lightboxChromeButton}
+                aria-label="Pause"
+                aria-pressed={activePaused}
+                onClick={() => togglePause(activeId)}
+              >
+                {activePaused ? (
+                  <Play aria-hidden className="h-[18px] w-[18px] fill-current" strokeWidth={2.25} />
+                ) : (
+                  <Pause aria-hidden className="h-[18px] w-[18px] fill-current" strokeWidth={2.25} />
+                )}
+              </button>
+              <button
+                type="button"
+                className={lightboxChromeButton}
+                aria-label="Mute"
+                aria-pressed={muted}
+                onClick={() => setMuted((value) => !value)}
+              >
+                {muted ? (
+                  <VolumeX aria-hidden className="h-[18px] w-[18px]" strokeWidth={2.25} />
+                ) : (
+                  <Volume2 aria-hidden className="h-[18px] w-[18px]" strokeWidth={2.25} />
+                )}
+              </button>
+              <Lightbox.Close className={lightboxChromeButton} aria-label="Close">
+                <X aria-hidden className="h-[18px] w-[18px]" strokeWidth={2.25} />
+              </Lightbox.Close>
+            </div>
+
+            {/* Up / Down — desktop only; touch swipes. */}
+            <div className="lightbox-demo-chrome-hide absolute end-3 top-1/2 z-30 flex -translate-y-1/2 flex-col gap-2">
+              <Lightbox.Previous className={lightboxChromeButtonMd} aria-label="Previous reel">
+                <ChevronUp aria-hidden className="h-5 w-5" strokeWidth={2.25} />
+              </Lightbox.Previous>
+              <Lightbox.Next className={lightboxChromeButtonMd} aria-label="Next reel">
+                <ChevronDown aria-hidden className="h-5 w-5" strokeWidth={2.25} />
+              </Lightbox.Next>
+            </div>
+          </Lightbox.Content>
+        </Lightbox.Portal>
+      </Lightbox.Root>
+    </ExampleShell>
+  );
+}

@@ -103,6 +103,16 @@ export const lightboxExamples: ExampleLink[] = [
       'A vertical video feed: orientation="vertical" stacks the slides in a column you swipe up and down, and pullToClose="both" closes on a sideways pull from any reel or a vertical pull past the first or last.',
   },
   {
+    slug: 'endless-reels',
+    title: 'Endless reels',
+    description:
+      'An infinite vertical video feed: Lightbox.VirtualSlides mounts only the reels near the active one, onValueChange loads the next page, and the next clips are fetched early so each reel is already playing as it scrolls in.',
+    extraSources: [
+      '(docs)/examples/lightbox/endless-reels/clips.ts',
+      '(docs)/examples/lightbox/endless-reels/clip-prefetch.ts',
+    ],
+  },
+  {
     slug: '3d-models',
     title: '3D models',
     description:
