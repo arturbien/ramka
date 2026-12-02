@@ -11713,7 +11713,8 @@ export default function ReelsPage() {
                     ))}
                   </Lightbox.Slides>
 
-                  <div className="pointer-events-none absolute inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top,0px))] z-30 flex justify-between">
+                  {/* Own layer: iOS otherwise blanks these for a frame when the pull snap-back starts. */}
+                  <div className="pointer-events-none absolute inset-x-2 will-change-transform top-[calc(0.5rem+env(safe-area-inset-top,0px))] z-30 flex justify-between">
                     <Lightbox.Close className={reelIconButton} aria-label="Close">
                       <ChevronLeft aria-hidden className="h-7 w-7" strokeWidth={2.25} />
                     </Lightbox.Close>
