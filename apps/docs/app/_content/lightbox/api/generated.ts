@@ -7,1060 +7,984 @@
 import type { AttrRow, CssVarRow, PropRow } from './types';
 
 export const generatedProps: Record<string, PropRow[]> = {
-  'api-root': [
+  "api-root": [
     {
-      name: 'children',
-      type: 'ReactNode',
-      description:
-        "Lightbox parts and page content (triggers typically live as children of Root). A viewer serving many galleries reads the open's payload with `useLightboxPayload()`.",
+      name: "children",
+      type: "ReactNode",
+      description: "Lightbox parts and page content (triggers typically live as children of Root). A viewer serving many galleries reads the open's payload with `useLightboxPayload()`.",
     },
     {
-      name: 'handle',
-      type: 'LightboxHandle<Payload>',
-      description:
-        'Imperative handle from `Lightbox.createHandle()`. Pass the same handle to detached `Lightbox.Trigger`s outside this Root.',
+      name: "handle",
+      type: "LightboxHandle<Payload>",
+      description: "Imperative handle from `Lightbox.createHandle()`. Pass the same handle to detached `Lightbox.Trigger`s outside this Root.",
     },
     {
-      name: 'defaultPayload',
-      type: 'Payload',
-      description:
-        'Payload for a Root that starts open (`defaultOpen` / controlled `open`) — a deep link rendered from the URL. Later opens set the payload from the opening Trigger or `handle.open(itemId, { payload })`. Pair with `defaultValue` (or `value`) for the item, e.g. `params.photo`.',
+      name: "defaultPayload",
+      type: "Payload",
+      description: "Payload for a Root that starts open (`defaultOpen` / controlled `open`) — a deep link rendered from the URL. Later opens set the payload from the opening Trigger or `handle.open(itemId, { payload })`. Pair with `defaultValue` (or `value`) for the item, e.g. `params.photo`.",
     },
     {
-      name: 'defaultOpen',
-      type: 'boolean',
-      default: 'false',
-      description: 'Uncontrolled initial open state.',
+      name: "defaultOpen",
+      type: "boolean",
+      default: "false",
+      description: "Uncontrolled initial open state.",
     },
     {
-      name: 'open',
-      type: 'boolean',
-      description: 'Controlled open state.',
+      name: "open",
+      type: "boolean",
+      description: "Controlled open state.",
     },
     {
-      name: 'onOpenChange',
-      type: '(open: boolean) => void',
-      description:
-        'Called when open state changes (immediately, before enter/exit animations finish). Prefer this for syncing URL state or stores.',
+      name: "onOpenChange",
+      type: "(open: boolean) => void",
+      description: "Called when open state changes (immediately, before enter/exit animations finish). Prefer this for syncing URL state or stores.",
     },
     {
-      name: 'onOpenChangeComplete',
-      type: '(open: boolean) => void',
-      description:
-        'Called when the open/close transition settles. Receives `true` after open completes, `false` after close completes. Prefer this for cleanup and focus management.',
+      name: "onOpenChangeComplete",
+      type: "(open: boolean) => void",
+      description: "Called when the open/close transition settles. Receives `true` after open completes, `false` after close completes. Prefer this for cleanup and focus management.",
     },
     {
-      name: 'defaultValue',
-      type: 'string',
-      default: 'the first item',
-      description: 'Uncontrolled initial active item: its `itemId`.',
+      name: "defaultValue",
+      type: "string",
+      default: "the first item",
+      description: "Uncontrolled initial active item: its `itemId`.",
     },
     {
-      name: 'value',
-      type: 'string',
-      description: 'Controlled active item: its `itemId`.',
+      name: "value",
+      type: "string",
+      description: "Controlled active item: its `itemId`.",
     },
     {
-      name: 'onValueChange',
-      type: '(value: string, details: { index: number; source: NavigationSource }) => void',
-      description:
-        'Called when the active item changes, with its `itemId` — the stable key to write to a URL. `details.index` is its position in the viewer.',
+      name: "onValueChange",
+      type: "(value: string, details: { index: number; source: NavigationSource }) => void",
+      description: "Called when the active item changes, with its `itemId` — the stable key to write to a URL. `details.index` is its position in the viewer.",
     },
     {
-      name: 'itemIds',
-      type: 'readonly string[]',
-      description:
-        "The gallery's `itemId`s in viewer order, for a page that server-renders an open lightbox (a deep link). Items register in effects, which never run during server rendering, so without this the first paint can't know where `value` sits: `Lightbox.Counter`, `Lightbox.Caption`, the Previous/Next boundaries and the slide position stay wrong until hydration. Once items mount the live registry takes over, so it can't drift.\n\nRequired with `Lightbox.VirtualSlides`, which only mounts a window of items: the list then stands in for every item that isn't mounted, and its length is the item count.",
+      name: "itemIds",
+      type: "readonly string[]",
+      description: "The gallery's `itemId`s in viewer order, for a page that server-renders an open lightbox (a deep link). Items register in effects, which never run during server rendering, so without this the first paint can't know where `value` sits: `Lightbox.Counter`, `Lightbox.Caption`, the Previous/Next boundaries and the slide position stay wrong until hydration. Once items mount the live registry takes over, so it can't drift.\n\nRequired with `Lightbox.VirtualSlides`, which only mounts a window of items: the list then stands in for every item that isn't mounted, and its length is the item count.",
     },
     {
-      name: 'loop',
-      type: 'boolean',
-      default: 'false',
-      description: 'Wrap navigation at boundaries.',
+      name: "loop",
+      type: "boolean",
+      default: "false",
+      description: "Wrap navigation at boundaries.",
     },
     {
-      name: 'dir',
-      type: 'TextDirection',
+      name: "dir",
+      type: "TextDirection",
       default: "'ltr' (behavior); no `dir` attribute is written when omitted",
-      description:
-        "Reading direction. `'rtl'` mirrors slide navigation, thumbnail-strip travel, and the horizontal arrow keys (so `ArrowLeft` advances).\n\nSetting this is enough on its own: the direction is written to the `Lightbox.Portal` host as a `dir` attribute, so CSS follows it across the portal boundary even though the host mounts on `document.body`. That also makes it the way to run one RTL lightbox inside an otherwise-LTR page.\n\nPass it whenever the surrounding UI is RTL, including in an app that is already RTL end to end (`dir=\"rtl\"` on `<html>`) — behavior falls back to `'ltr'` without it, and navigation would run against the layout. Omitting it writes no attribute at all, so such an app still *lays out* RTL by inheritance; in development that disagreement logs a warning.",
+      description: "Reading direction. `'rtl'` mirrors slide navigation, thumbnail-strip travel, and the horizontal arrow keys (so `ArrowLeft` advances).\n\nSetting this is enough on its own: the direction is written to the `Lightbox.Portal` host as a `dir` attribute, so CSS follows it across the portal boundary even though the host mounts on `document.body`. That also makes it the way to run one RTL lightbox inside an otherwise-LTR page.\n\nPass it whenever the surrounding UI is RTL, including in an app that is already RTL end to end (`dir=\"rtl\"` on `<html>`) — behavior falls back to `'ltr'` without it, and navigation would run against the layout. Omitting it writes no attribute at all, so such an app still *lays out* RTL by inheritance; in development that disagreement logs a warning.",
     },
     {
-      name: 'viewTransition',
-      type: 'boolean | LightboxViewTransitionPreset',
-      default: 'true',
-      description:
-        'Morph between trigger and lightbox item via the View Transitions API. On by default: clicking a trigger morphs into the fullscreen item, and close morphs back. The morph engine is loaded on first use — pass `false` to skip that download. Falls back to a plain fade when unsupported, when prefers-reduced-motion is set, or on low-end devices.\n\nPass a preset name to pick the morph\'s motion (duration + easing):\n\n- `"default"` — 360ms, sheet curve with a tamed launch (same as `true`)\n- `"snappy"` — 340ms, hotter launch; reads quicker\n- `"relaxed"` — 400ms, softer launch and longer settle\n- `"spring"` — 450ms, critically damped spring; Photos-style settle\n\nTiming is preset-based (not free-form CSS) on purpose: each preset is vetted on-device to stay smooth and skip-safe on iOS Safari (including Low Power Mode) and Android, where arbitrary curves stutter or teleport. The chosen timing drives the morph, the crossfade and the root fade together so they always stay in sync.',
+      name: "viewTransition",
+      type: "boolean | LightboxViewTransitionPreset",
+      default: "true",
+      description: "Morph between trigger and lightbox item via the View Transitions API. On by default: clicking a trigger morphs into the fullscreen item, and close morphs back. The morph engine is loaded on first use — pass `false` to skip that download. Falls back to a plain fade when unsupported, when prefers-reduced-motion is set, or on low-end devices.\n\nPass a preset name to pick the morph's motion (duration + easing):\n\n- `\"default\"` — 360ms, sheet curve with a tamed launch (same as `true`)\n- `\"snappy\"` — 340ms, hotter launch; reads quicker\n- `\"relaxed\"` — 400ms, softer launch and longer settle\n- `\"spring\"` — 450ms, critically damped spring; Photos-style settle\n\nTiming is preset-based (not free-form CSS) on purpose: each preset is vetted on-device to stay smooth and skip-safe on iOS Safari (including Low Power Mode) and Android, where arbitrary curves stutter or teleport. The chosen timing drives the morph, the crossfade and the root fade together so they always stay in sync.",
     },
     {
-      name: 'scrollTriggerIntoView',
-      type: 'ScrollTriggerIntoView<Payload>',
-      default: 'null',
-      description:
-        'Scroll the active trigger element into the viewport so close animations land on-screen instead of animating off-viewport.\n\nAccepts a single option or an array of options, so you can combine the moments below. Per option:\n\n- `behavior` — `"smooth"` (default) or `"instant"`\n- `block` / `inline` — `scrollIntoView` alignment (`"nearest"` default). Use `inline: "center"` for horizontal snap strips with variable-width tiles.\n\n- `null` (default) — no automatic scrolling\n- `{ type: "onChange" }` — scroll to the trigger the close morph will land on whenever the active item changes while the lightbox is open (preemptive; respects `morphTo`, so `closest` scrolls the nearest trigger when the active item has none)\n- `{ type: "onOpenComplete" }` — scroll to that same trigger once the open transition finishes. The viewer covers the page and scroll is locked, so this reposition is invisible — it only pays off by ensuring the close morph lands on-screen without a jump when the trigger was partially off-screen at open time. `"instant"` recommended.\n- `{ type: "onClose" }` — scroll to that trigger just before the close morph runs (visible reposition at close start)\n\nFor triggers in a virtualized list, add `reveal` to bring an unmounted row back. At that option\'s moment, Root calls it instead of `scrollIntoView` when the trigger isn\'t mounted. On `onClose` it gives the morph somewhere to land: return a Promise to make the close wait for it, or `false` to skip the wait.',
+      name: "scrollTriggerIntoView",
+      type: "ScrollTriggerIntoView<Payload>",
+      default: "null",
+      description: "Scroll the active trigger element into the viewport so close animations land on-screen instead of animating off-viewport.\n\nAccepts a single option or an array of options, so you can combine the moments below. Per option:\n\n- `behavior` — `\"smooth\"` (default) or `\"instant\"`\n- `block` / `inline` — `scrollIntoView` alignment (`\"nearest\"` default). Use `inline: \"center\"` for horizontal snap strips with variable-width tiles.\n\n- `null` (default) — no automatic scrolling\n- `{ type: \"onChange\" }` — scroll to the trigger the close morph will land on whenever the active item changes while the lightbox is open (preemptive; respects `morphTo`, so `closest` scrolls the nearest trigger when the active item has none)\n- `{ type: \"onOpenComplete\" }` — scroll to that same trigger once the open transition finishes. The viewer covers the page and scroll is locked, so this reposition is invisible — it only pays off by ensuring the close morph lands on-screen without a jump when the trigger was partially off-screen at open time. `\"instant\"` recommended.\n- `{ type: \"onClose\" }` — scroll to that trigger just before the close morph runs (visible reposition at close start)\n\nFor triggers in a virtualized list, add `reveal` to bring an unmounted row back. At that option's moment, Root calls it instead of `scrollIntoView` when the trigger isn't mounted. On `onClose` it gives the morph somewhere to land: return a Promise to make the close wait for it, or `false` to skip the wait.",
     },
     {
-      name: 'morphTo',
+      name: "morphTo",
       type: "'active' | 'origin' | 'closest'",
       default: "'active'",
-      description:
-        "Controls which trigger receives the View Transition morph on close.\n\n- `'active'` (default) — morph to the active item's trigger. No morph if it has none.\n- `'origin'` — always morph back to the trigger that originally opened the lightbox, regardless of which item is active.\n- `'closest'` — morph to the active item's trigger if it has one, otherwise to the trigger of the nearest item that does (a \"+N\" tile for the photos behind it).",
+      description: "Controls which trigger receives the View Transition morph on close.\n\n- `'active'` (default) — morph to the active item's trigger. No morph if it has none.\n- `'origin'` — always morph back to the trigger that originally opened the lightbox, regardless of which item is active.\n- `'closest'` — morph to the active item's trigger if it has one, otherwise to the trigger of the nearest item that does (a \"+N\" tile for the photos behind it).",
     },
     {
-      name: 'awaitImageDecode',
-      type: 'boolean | number',
-      default: 'true',
-      description:
-        "How long the open morph waits for the destination image to decode before starting, so the lightbox doesn't flash empty space while the full-size image is still loading.\n\n- `true` (default) — wait up to ~200ms, then start regardless.\n- `false` — don't wait; start the transition immediately. Useful when the trigger image doubles as a placeholder for the lightbox item so there is nothing to wait for.\n- `number` — wait up to this many milliseconds. The morph starts as soon as the image decodes (or is served from cache), or when the timeout elapses — whichever comes first.\n\nRuns after the lightbox is prepared (mounted hidden) and before `onBeforeOpen`. Only relevant when `viewTransition` is enabled.",
+      name: "awaitImageDecode",
+      type: "boolean | number",
+      default: "true",
+      description: "How long the open morph waits for the destination image to decode before starting, so the lightbox doesn't flash empty space while the full-size image is still loading.\n\n- `true` (default) — wait up to ~200ms, then start regardless.\n- `false` — don't wait; start the transition immediately. Useful when the trigger image doubles as a placeholder for the lightbox item so there is nothing to wait for.\n- `number` — wait up to this many milliseconds. The morph starts as soon as the image decodes (or is served from cache), or when the timeout elapses — whichever comes first.\n\nRuns after the lightbox is prepared (mounted hidden) and before `onBeforeOpen`. Only relevant when `viewTransition` is enabled.",
     },
     {
-      name: 'onBeforeOpen',
-      type: 'LightboxBeforeOpen',
-      description:
-        'Called after the open morph has prepared the lightbox (mounted, still hidden) and finished any `awaitImageDecode` wait, and **before** the View Transition starts. Use this to await custom media readiness (iframe `load`, video `loadeddata`, WebGL, …).\n\nMay return a Promise — the morph waits for it. Bound your own timeout inside the callback; there is no library-imposed cap. When a newer open/close supersedes this one, `ctx.signal` aborts.\n\nOnly relevant when `viewTransition` is enabled. Skipped when unset.',
+      name: "onBeforeOpen",
+      type: "LightboxBeforeOpen",
+      description: "Called after the open morph has prepared the lightbox (mounted, still hidden) and finished any `awaitImageDecode` wait, and **before** the View Transition starts. Use this to await custom media readiness (iframe `load`, video `loadeddata`, WebGL, …).\n\nMay return a Promise — the morph waits for it. Bound your own timeout inside the callback; there is no library-imposed cap. When a newer open/close supersedes this one, `ctx.signal` aborts.\n\nOnly relevant when `viewTransition` is enabled. Skipped when unset.",
     },
     {
-      name: 'onBeforeClose',
-      type: 'LightboxBeforeClose',
-      description:
-        'Called synchronously just before close commits — and, when View Transitions are on, **before** the old snapshot is captured. Use this to freeze custom media (`video.pause()`, stop a rAF loop, …) so the close morph isn’t a mid-frame.\n\nUnlike `onBeforeOpen`, this cannot delay close (return values are ignored). Skipped when unset.',
+      name: "onBeforeClose",
+      type: "LightboxBeforeClose",
+      description: "Called synchronously just before close commits — and, when View Transitions are on, **before** the old snapshot is captured. Use this to freeze custom media (`video.pause()`, stop a rAF loop, …) so the close morph isn’t a mid-frame.\n\nUnlike `onBeforeOpen`, this cannot delay close (return values are ignored). Skipped when unset.",
     },
   ],
-  'api-trigger': [
+  "api-trigger": [
     {
-      name: 'itemId',
-      type: 'string',
+      name: "itemId",
+      type: "string",
       required: true,
-      description:
-        'The item this trigger opens: the `itemId` of a `Lightbox.Item`. Only triggers whose `itemId` is in the open gallery take part in the morph, placeholders and `morphTo`, so one Root can serve many galleries.',
+      description: "The item this trigger opens: the `itemId` of a `Lightbox.Item`. Only triggers whose `itemId` is in the open gallery take part in the morph, placeholders and `morphTo`, so one Root can serve many galleries.",
     },
     {
-      name: 'overflowItemIds',
-      type: 'readonly string[]',
-      description:
-        'Items this trigger stands in for without opening them, for grids whose visible tiles aren\'t simply the first photos (a curated "Show all photos" tile). While one of them is active the close morph lands on this trigger, crossfading since the tile shows a different photo; an item\'s own trigger always wins. A "+N" tile after the first photos doesn\'t need this: `morphTo="closest"` already lands on it.',
+      name: "overflowItemIds",
+      type: "readonly string[]",
+      description: "Items this trigger stands in for without opening them, for grids whose visible tiles aren't simply the first photos (a curated \"Show all photos\" tile). While one of them is active the close morph lands on this trigger, crossfading since the tile shows a different photo; an item's own trigger always wins. A \"+N\" tile after the first photos doesn't need this: `morphTo=\"closest\"` already lands on it.",
     },
     {
-      name: 'payload',
-      type: 'Payload',
-      description:
-        "Data for the gallery this trigger opens, read in the viewer with `useLightboxPayload()`. Pass whatever the viewer needs — the full image list, or just an id to look it up by. Required when the handle declares a payload type (`createHandle<Payload>()`), so a trigger can't silently reopen the previous gallery.",
+      name: "payload",
+      type: "Payload",
+      description: "Data for the gallery this trigger opens, read in the viewer with `useLightboxPayload()`. Pass whatever the viewer needs — the full image list, or just an id to look it up by. Required when the handle declares a payload type (`createHandle<Payload>()`), so a trigger can't silently reopen the previous gallery.",
     },
     {
-      name: 'handle',
-      type: 'LightboxHandle<Payload>',
-      description:
-        'Handle from `Lightbox.createHandle()`. Pass the same handle as Root to use this Trigger outside the Root tree (Base UI Dialog-style detached triggers).',
+      name: "handle",
+      type: "LightboxHandle<Payload>",
+      description: "Handle from `Lightbox.createHandle()`. Pass the same handle as Root to use this Trigger outside the Root tree (Base UI Dialog-style detached triggers).",
     },
     {
-      name: 'crossfade',
+      name: "crossfade",
       type: "'open' | 'close' | 'both'",
-      description:
-        "Crossfade between trigger and item snapshots during the view-transition morph. Omit (default) for a hard-cut morph — ideal when trigger and item show the same image at the same intrinsic aspect (a CSS `object-cover` window or smaller srcset is fine; a CDN-baked crop that changes the aspect is not). Use a direction when they differ visually:\n\n- `'both'` — crossfade on open and close (e.g. a stack → single photo)\n- `'open'` — crossfade only when opening\n- `'close'` — crossfade only when closing (e.g. poster → live video)\n\nSets `data-crossfade` on the trigger and `data-ramka-crossfade` on `<html>` during phases that dissolve (omitted for hard-cut).",
+      description: "Crossfade between trigger and item snapshots during the view-transition morph. Omit (default) for a hard-cut morph — ideal when trigger and item show the same image at the same intrinsic aspect (a CSS `object-cover` window or smaller srcset is fine; a CDN-baked crop that changes the aspect is not). Use a direction when they differ visually:\n\n- `'both'` — crossfade on open and close (e.g. a stack → single photo)\n- `'open'` — crossfade only when opening\n- `'close'` — crossfade only when closing (e.g. poster → live video)\n\nSets `data-crossfade` on the trigger and `data-ramka-crossfade` on `<html>` during phases that dissolve (omitted for hard-cut).",
     },
     {
-      name: 'children',
-      type: 'ReactNode | ((state: LightboxTriggerRenderState) => ReactNode)',
-      description:
-        'Static children, or a render function that receives `imageRef` / `morphRef` (attach them to designate the placeholder source and the morph element) plus `open` / `active` state. The render function is the recommended form: it wires the flash-free placeholder without any DOM guessing.',
+      name: "children",
+      type: "ReactNode | ((state: LightboxTriggerRenderState) => ReactNode)",
+      description: "Static children, or a render function that receives `imageRef` / `morphRef` (attach them to designate the placeholder source and the morph element) plus `open` / `active` state. The render function is the recommended form: it wires the flash-free placeholder without any DOM guessing.",
     },
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-portal': [
+  "api-portal": [
     {
-      name: 'container',
-      type: 'PortalContainer',
-      default: 'document.body',
-      description:
-        'Where to mount the portal host. Defaults to `document.body`. Pass `null` to render the host in place (no portal). A ref is resolved on each layout pass until it has a node.',
+      name: "container",
+      type: "PortalContainer",
+      default: "document.body",
+      description: "Where to mount the portal host. Defaults to `document.body`. Pass `null` to render the host in place (no portal). A ref is resolved on each layout pass until it has a node.",
     },
     {
-      name: 'keepMounted',
-      type: 'boolean',
-      default: 'false',
-      description:
-        'Keep Portal, Backdrop, and Content mounted while the lightbox is closed. Closed ("parked") nodes stay in the DOM but are inert and non-interactive (`visibility: hidden`, `pointer-events: none`) so they don\'t block the page.\n\nUseful for warm reopen of expensive destinations (e.g. map iframes) without remounting them on every open.\n\nWhen using `keepMounted`, style a stacking level on the Portal host yourself (e.g. `className="relative z-[1]"`) — same as Base UI’s keep-mounted guidance.',
+      name: "keepMounted",
+      type: "boolean",
+      default: "false",
+      description: "Keep Portal, Backdrop, and Content mounted while the lightbox is closed. Closed (\"parked\") nodes stay in the DOM but are inert and non-interactive (`visibility: hidden`, `pointer-events: none`) so they don't block the page.\n\nUseful for warm reopen of expensive destinations (e.g. map iframes) without remounting them on every open.\n\nWhen using `keepMounted`, style a stacking level on the Portal host yourself (e.g. `className=\"relative z-[1]\"`) — same as Base UI’s keep-mounted guidance.",
     },
     {
-      name: 'children',
-      type: 'ReactNode',
-      description: '—',
+      name: "children",
+      type: "ReactNode",
+      description: "—",
     },
   ],
-  'api-content': [
+  "api-content": [
     {
-      name: 'children',
-      type: 'ReactNode',
-      description: 'Dialog contents (close, slides/items, chrome).',
+      name: "children",
+      type: "ReactNode",
+      description: "Dialog contents (close, slides/items, chrome).",
     },
     {
-      name: 'pullToClose',
-      type: 'boolean',
-      default: 'true',
-      description:
-        'Enable pull-to-close on touch and trackpad wheel. Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.',
-    },
-  ],
-  'api-stage': [
-    {
-      name: 'children',
-      type: 'ReactNode | ((state: LightboxStageRenderState) => ReactNode)',
-      description:
-        'Static children, or a render function that receives `morphRef`. Attach `morphRef` to morph the Stage surface (or a descendant) instead of the active item.',
-    },
-    {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "pullToClose",
+      type: "boolean",
+      default: "true",
+      description: "Enable pull-to-close on touch and trackpad wheel. Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.",
     },
   ],
-  'api-backdrop': [
+  "api-stage": [
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "children",
+      type: "ReactNode | ((state: LightboxStageRenderState) => ReactNode)",
+      description: "Static children, or a render function that receives `morphRef`. Attach `morphRef` to morph the Stage surface (or a descendant) instead of the active item.",
+    },
+    {
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-close': [
+  "api-backdrop": [
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-item': [
+  "api-close": [
     {
-      name: 'index',
-      type: 'number',
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+    },
+  ],
+  "api-item": [
+    {
+      name: "index",
+      type: "number",
       required: true,
       description: "This item's position in the viewer.",
     },
     {
-      name: 'itemId',
-      type: 'string',
+      name: "itemId",
+      type: "string",
       required: true,
-      description:
-        "Stable key for this item: what Triggers open, `value` names and `onValueChange` reports. Must be unique within the gallery — the image's id or URL works.",
+      description: "Stable key for this item: what Triggers open, `value` names and `onValueChange` reports. Must be unique within the gallery — the image's id or URL works.",
     },
     {
-      name: 'caption',
-      type: 'ReactNode',
-      description: 'Optional caption for this item, displayed by Lightbox.Caption.',
+      name: "caption",
+      type: "ReactNode",
+      description: "Optional caption for this item, displayed by Lightbox.Caption.",
     },
     {
-      name: 'children',
-      type: 'ReactNode | ((state: LightboxItemRenderState) => ReactNode)',
-      description:
-        "Static children, or a render function that receives per-item state plus `imageRef` / `morphRef`. Prefer the render function and attach `imageRef` to your `<img>` so the open transition bridges the blank frame with the trigger's thumbnail (see `Lightbox.Trigger`'s `imageRef`).",
+      name: "children",
+      type: "ReactNode | ((state: LightboxItemRenderState) => ReactNode)",
+      description: "Static children, or a render function that receives per-item state plus `imageRef` / `morphRef`. Prefer the render function and attach `imageRef` to your `<img>` so the open transition bridges the blank frame with the trigger's thumbnail (see `Lightbox.Trigger`'s `imageRef`).",
     },
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-media': [
+  "api-media": [
     {
-      name: 'width',
-      type: 'number',
-      description:
-        'Intrinsic pixel width of the media (same idea as Next.js `<Image width>`). With `height`, applies a structural inscribed fit-box. When omitted, dims are taken from the child `<img>`’s HTML `width`/`height` if present.',
+      name: "width",
+      type: "number",
+      description: "Intrinsic pixel width of the media (same idea as Next.js `<Image width>`). With `height`, applies a structural inscribed fit-box. When omitted, dims are taken from the child `<img>`’s HTML `width`/`height` if present.",
     },
     {
-      name: 'height',
-      type: 'number',
-      description: 'Intrinsic pixel height of the media (same idea as Next.js `<Image height>`).',
+      name: "height",
+      type: "number",
+      description: "Intrinsic pixel height of the media (same idea as Next.js `<Image height>`).",
     },
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-slides': [
+  "api-slides": [
     {
-      name: 'preload',
-      type: 'number',
-      default: '1',
-      description:
-        'How many slides on each side of the active one keep their `Lightbox.Item` content mounted. Slide *boxes* are always present (so scroll extent is correct); only their content is preload-gated. `1` keeps the neighbours you can swipe to ready.',
+      name: "preload",
+      type: "number",
+      default: "1",
+      description: "How many slides on each side of the active one keep their `Lightbox.Item` content mounted. Slide *boxes* are always present (so scroll extent is correct); only their content is preload-gated. `1` keeps the neighbours you can swipe to ready.",
     },
     {
-      name: 'ssrSlideShift',
-      type: 'boolean',
-      default: 'false',
-      description:
-        "First-paint slide positioning for pages that SERVER-RENDER an open lightbox (deep links rendering `Portal container={null}`). A scroll offset cannot be serialized into HTML, so such pages otherwise paint slide 0 (or a blank past the `preload` window) until hydration. While this is on, the server HTML carries a transform that translates every slide by `activeIndex × (100% + gap)` so the active slide occupies the scrollport at scroll offset 0; the post-hydration commit swaps the real scroll offset in and drops the transform together — no flash, every browser.\n\nONLY for scrollport-wide slides (`flex: 0 0 100%` tracks): the percentage resolves against each slide's own width, so content-sized (snug) slides would shift by unequal distances. If the track has a `gap`, mirror it into `--lightbox-ssr-slide-gap` (see `LightboxSlidesCssVars`). Without the opt-in, the library still marks the active item so engines with `scroll-initial-target` position any layout natively; other engines keep the hydration jump. Client-side opens are unaffected either way — the stand-in only ever renders for server paint + hydration.\n\nDegradation: the transform rule ships as a React 19 hoistable `<style>` tag. On React 18, or under a strict CSP without the nonce wired (see `Lightbox.CSPProvider`), the tag is unavailable and the server paint shows slide 0 with the scroller frozen until the hydration jump — the pre-existing baseline, never anything worse.",
+      name: "ssrSlideShift",
+      type: "boolean",
+      default: "false",
+      description: "First-paint slide positioning for pages that SERVER-RENDER an open lightbox (deep links rendering `Portal container={null}`). A scroll offset cannot be serialized into HTML, so such pages otherwise paint slide 0 (or a blank past the `preload` window) until hydration. While this is on, the server HTML carries a transform that translates every slide by `activeIndex × (100% + gap)` so the active slide occupies the scrollport at scroll offset 0; the post-hydration commit swaps the real scroll offset in and drops the transform together — no flash, every browser.\n\nONLY for scrollport-wide slides (`flex: 0 0 100%` tracks): the percentage resolves against each slide's own width, so content-sized (snug) slides would shift by unequal distances. If the track has a `gap`, mirror it into `--lightbox-ssr-slide-gap` (see `LightboxSlidesCssVars`). Without the opt-in, the library still marks the active item so engines with `scroll-initial-target` position any layout natively; other engines keep the hydration jump. Client-side opens are unaffected either way — the stand-in only ever renders for server paint + hydration.\n\nDegradation: the transform rule ships as a React 19 hoistable `<style>` tag. On React 18, or under a strict CSP without the nonce wired (see `Lightbox.CSPProvider`), the tag is unavailable and the server paint shows slide 0 with the scroller frozen until the hydration jump — the pre-existing baseline, never anything worse.",
     },
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-virtual-slides': [
+  "api-virtual-slides": [
     {
-      name: 'preload',
-      type: 'number',
-      default: '1',
-      description:
-        "How many slides on each side of the active one keep their `Lightbox.Item` content mounted. Unlike `Lightbox.Slides`, slide boxes outside this window plus `overscan` aren't mounted at all.",
+      name: "preload",
+      type: "number",
+      default: "1",
+      description: "How many slides on each side of the active one keep their `Lightbox.Item` content mounted. Unlike `Lightbox.Slides`, slide boxes outside this window plus `overscan` aren't mounted at all.",
     },
     {
-      name: 'overscan',
-      type: 'number',
-      default: '2',
-      description: 'Slide boxes kept mounted beyond the `preload` window on each side of the active slide.',
+      name: "overscan",
+      type: "number",
+      default: "2",
+      description: "Slide boxes kept mounted beyond the `preload` window on each side of the active slide.",
     },
     {
-      name: 'children',
-      type: '(index: number, itemId: string) => ReactNode',
+      name: "children",
+      type: "(index: number, itemId: string) => ReactNode",
       required: true,
-      description:
-        'Renders the slide at a collection index: a `Lightbox.Slide` with a `Lightbox.Item` carrying the same `index` and `itemId` inside. Only called for the mounted window.',
+      description: "Renders the slide at a collection index: a `Lightbox.Slide` with a `Lightbox.Item` carrying the same `index` and `itemId` inside. Only called for the mounted window.",
     },
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-slide': [],
-  'api-previous': [
+  "api-slide": [],
+  "api-previous": [
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-next': [
+  "api-next": [
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-counter': [
+  "api-counter": [
     {
-      name: 'children',
-      type: '(state: { current: number; total: number }) => ReactNode',
-      default: 'renders "1 / 12"',
-      description: 'Render function for custom counter format.',
+      name: "children",
+      type: "(state: { current: number; total: number }) => ReactNode",
+      default: "renders \"1 / 12\"",
+      description: "Render function for custom counter format.",
     },
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
-    },
-  ],
-  'api-caption': [
-    {
-      name: 'children',
-      type: 'ReactNode',
-      description:
-        "Fallback content, rendered only while the caption registry is empty. Items register their `caption` in effects, which never run during server rendering (and land only after the first client paint) — so a page that renders an open lightbox paints an empty caption until then. Pass the active item's caption here (you know it on such pages — it's how you rendered the metadata) to make the first paint correct. The moment any item registers, the registry wins and the fallback never renders again, so it can't show stale text after navigation.",
-    },
-    {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-thumbnail-group': [
+  "api-caption": [
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "children",
+      type: "ReactNode",
+      description: "Fallback content, rendered only while the caption registry is empty. Items register their `caption` in effects, which never run during server rendering (and land only after the first client paint) — so a page that renders an open lightbox paints an empty caption until then. Pass the active item's caption here (you know it on such pages — it's how you rendered the metadata) to make the first paint correct. The moment any item registers, the registry wins and the fallback never renders again, so it can't show stale text after navigation.",
+    },
+    {
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-thumbnail': [
+  "api-thumbnail-group": [
     {
-      name: 'index',
-      type: 'number',
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+    },
+  ],
+  "api-thumbnail": [
+    {
+      name: "index",
+      type: "number",
       required: true,
-      description: 'The index of the item this thumbnail navigates to.',
+      description: "The index of the item this thumbnail navigates to.",
     },
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
-    },
-  ],
-  'api-thumbnail-strip': [
-    {
-      name: 'scrubOnSelect',
-      type: 'boolean',
-      description:
-        'When true (default), discrete navigation (thumbnail pointer, keyboard, Previous/Next) WAAPI-scrubs the track to the target index. When false, the strip follows the Slides jump via the scroll link.',
-    },
-    {
-      name: 'wrapSelectCommit',
-      type: '(commit: () => void, slides: HTMLElement | null, index: number) => void',
-      description:
-        'Optional wrapper around the active-index commit so consumers can arm custom WAAPI (e.g. an indicator scrub) *before* `commit` jumps Slides. Track scrub still runs outside this callback. Defaults to invoking `commit` immediately.',
-    },
-    {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-thumbnail-strip-track': [
+  "api-thumbnail-strip": [
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "scrubOnSelect",
+      type: "boolean",
+      description: "When true (default), discrete navigation (thumbnail pointer, keyboard, Previous/Next) WAAPI-scrubs the track to the target index. When false, the strip follows the Slides jump via the scroll link.",
+    },
+    {
+      name: "wrapSelectCommit",
+      type: "(commit: () => void, slides: HTMLElement | null, index: number) => void",
+      description: "Optional wrapper around the active-index commit so consumers can arm custom WAAPI (e.g. an indicator scrub) *before* `commit` jumps Slides. Track scrub still runs outside this callback. Defaults to invoking `commit` immediately.",
+    },
+    {
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-zoom': [
+  "api-thumbnail-strip-track": [
     {
-      name: 'children',
-      type: 'ReactNode | ((state: LightboxZoomState) => ReactNode)',
-      description: 'Zoomable content, or a render function exposing zoom state.',
-    },
-    {
-      name: 'minZoom',
-      type: 'number',
-      default: '1',
-      description: 'Minimum zoom level.',
-    },
-    {
-      name: 'maxZoom',
-      type: 'number',
-      default: 'undefined (auto)',
-      description:
-        "Maximum zoom level. When not specified, auto-calculated from the first `<img>` child's natural dimensions vs container size. Falls back to 4 if no image dimensions are available.",
-    },
-    {
-      name: 'zoomStep',
-      type: 'number',
-      default: '2',
-      description: 'Multiplier for button/keyboard zoom steps.',
-    },
-    {
-      name: 'scrollToZoom',
-      type: 'boolean',
-      default: 'false',
-      description: 'Enable zoom via bare scroll/trackpad without Ctrl.',
-    },
-    {
-      name: 'wheelSensitivity',
-      type: 'number',
-      default: '100',
-      description: 'Wheel/trackpad zoom sensitivity factor.',
-    },
-    {
-      name: 'keyboardPanDistance',
-      type: 'number',
-      default: '50',
-      description: 'Keyboard pan distance in content px per keypress.',
-    },
-    {
-      name: 'doubleClickDelay',
-      type: 'number',
-      default: '300',
-      description: 'Max delay between clicks for double-click detection (ms).',
-    },
-    {
-      name: 'onZoomChange',
-      type: '(zoom: number) => void',
-      description: 'Callback when zoom level changes.',
-    },
-    {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-zoom-in': [
+  "api-zoom": [
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "children",
+      type: "ReactNode | ((state: LightboxZoomState) => ReactNode)",
+      description: "Zoomable content, or a render function exposing zoom state.",
+    },
+    {
+      name: "minZoom",
+      type: "number",
+      default: "1",
+      description: "Minimum zoom level.",
+    },
+    {
+      name: "maxZoom",
+      type: "number",
+      default: "undefined (auto)",
+      description: "Maximum zoom level. When not specified, auto-calculated from the first `<img>` child's natural dimensions vs container size. Falls back to 4 if no image dimensions are available.",
+    },
+    {
+      name: "zoomStep",
+      type: "number",
+      default: "2",
+      description: "Multiplier for button/keyboard zoom steps.",
+    },
+    {
+      name: "scrollToZoom",
+      type: "boolean",
+      default: "false",
+      description: "Enable zoom via bare scroll/trackpad without Ctrl.",
+    },
+    {
+      name: "wheelSensitivity",
+      type: "number",
+      default: "100",
+      description: "Wheel/trackpad zoom sensitivity factor.",
+    },
+    {
+      name: "keyboardPanDistance",
+      type: "number",
+      default: "50",
+      description: "Keyboard pan distance in content px per keypress.",
+    },
+    {
+      name: "doubleClickDelay",
+      type: "number",
+      default: "300",
+      description: "Max delay between clicks for double-click detection (ms).",
+    },
+    {
+      name: "onZoomChange",
+      type: "(zoom: number) => void",
+      description: "Callback when zoom level changes.",
+    },
+    {
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-zoom-out': [
+  "api-zoom-in": [
     {
-      name: 'render',
-      type: 'ReactElement | ComponentRenderFn',
-      description:
-        "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-csp-provider': [
+  "api-zoom-out": [
     {
-      name: 'nonce',
-      type: 'string',
-      description:
-        "The per-request CSP nonce (the value behind `'nonce-…'` in the `style-src` / `style-src-elem` directive). Stamped on every inline `<style>` tag the lightbox renders so strict-CSP pages keep the first-paint rules (media fill, active-trigger hide, SSR initial slide).",
-    },
-    {
-      name: 'children',
-      type: 'ReactNode',
-      description: '—',
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
     },
   ],
-  'api-view-transition-document': [],
-  'api-use-payload': [
+  "api-csp-provider": [
     {
-      name: '(return)',
-      type: 'Payload',
-      description:
-        "Payload of the current open (the opening Trigger's `payload`, or `handle.open({ payload })`), for viewer parts rendered as plain Root children. Re-renders its caller only when the payload changes — call it in the viewer, not in every feed row.",
+      name: "nonce",
+      type: "string",
+      description: "The per-request CSP nonce (the value behind `'nonce-…'` in the `style-src` / `style-src-elem` directive). Stamped on every inline `<style>` tag the lightbox renders so strict-CSP pages keep the first-paint rules (media fill, active-trigger hide, SSR initial slide).",
+    },
+    {
+      name: "children",
+      type: "ReactNode",
+      description: "—",
     },
   ],
-  'api-use-trigger-context': [
+  "api-view-transition-document": [],
+  "api-use-payload": [
     {
-      name: '(return)',
-      type: 'LightboxTriggerRenderState | null',
-      description:
-        'Optional context from the enclosing Trigger. Returns `{ imageRef, morphRef, open, active }`, or `null` outside a Trigger.',
+      name: "(return)",
+      type: "Payload",
+      description: "Payload of the current open (the opening Trigger's `payload`, or `handle.open({ payload })`), for viewer parts rendered as plain Root children. Re-renders its caller only when the payload changes — call it in the viewer, not in every feed row.",
     },
   ],
-  'api-use-item-context': [
+  "api-use-trigger-context": [
     {
-      name: '(return)',
-      type: 'LightboxItemContextValue | null',
-      description:
-        'Optional context from the enclosing Item. Returns `{ index, active, imageRef, morphRef, registerMedia, registerPlaceholder }`, or `null` outside an Item.',
+      name: "(return)",
+      type: "LightboxTriggerRenderState | null",
+      description: "Optional context from the enclosing Trigger. Returns `{ imageRef, morphRef, open, active }`, or `null` outside a Trigger.",
     },
   ],
-  'api-use-media-context': [
+  "api-use-item-context": [
     {
-      name: '(return)',
-      type: 'LightboxMediaContextValue | null',
-      description: '—',
+      name: "(return)",
+      type: "LightboxItemContextValue | null",
+      description: "Optional context from the enclosing Item. Returns `{ index, active, imageRef, morphRef, registerMedia, registerPlaceholder }`, or `null` outside an Item.",
     },
   ],
-  'api-use-stage-context': [
+  "api-use-media-context": [
     {
-      name: '(return)',
-      type: 'LightboxStageRenderState | null',
-      description: 'Optional context from the enclosing Stage. Returns `{ morphRef }`, or `null` outside a Stage.',
+      name: "(return)",
+      type: "LightboxMediaContextValue | null",
+      description: "—",
     },
   ],
-  'api-create-handle': [
+  "api-use-stage-context": [
     {
-      name: 'open',
-      type: '(itemId?: string, options?: LightboxHandleOpenOptions<Payload>) => void',
-      description:
-        "Open the lightbox at the `Lightbox.Item` with this `itemId` (or at the current item when omitted). The item's position is resolved once the payload's items mount, and the open morphs from that item's mounted Trigger, if any.\n\nCall only from an event handler or effect — not during render.",
-    },
-    {
-      name: 'close',
-      type: '() => void',
-      description: 'Close the lightbox.',
-    },
-    {
-      name: 'goTo',
-      type: '(itemId: string) => void',
-      description: 'Navigate to the mounted `Lightbox.Item` with this `itemId` (source: `imperative`). Does not open.',
-    },
-    {
-      name: 'isOpen',
-      type: 'boolean',
-      description: 'Whether the bound Root is currently open.',
+      name: "(return)",
+      type: "LightboxStageRenderState | null",
+      description: "Optional context from the enclosing Stage. Returns `{ morphRef }`, or `null` outside a Stage.",
     },
   ],
-  'api-zoom-ref': [
+  "api-create-handle": [
     {
-      name: 'zoom',
-      type: 'number',
-      description: 'Current zoom level.',
+      name: "open",
+      type: "(itemId?: string, options?: LightboxHandleOpenOptions<Payload>) => void",
+      description: "Open the lightbox at the `Lightbox.Item` with this `itemId` (or at the current item when omitted). The item's position is resolved once the payload's items mount, and the open morphs from that item's mounted Trigger, if any.\n\nCall only from an event handler or effect — not during render.",
     },
     {
-      name: 'maxZoom',
-      type: 'number',
-      description: 'Resolved maximum zoom.',
+      name: "close",
+      type: "() => void",
+      description: "Close the lightbox.",
     },
     {
-      name: 'offsetX',
-      type: 'number',
-      description: 'Current pan X.',
+      name: "goTo",
+      type: "(itemId: string) => void",
+      description: "Navigate to the mounted `Lightbox.Item` with this `itemId` (source: `imperative`). Does not open.",
     },
     {
-      name: 'offsetY',
-      type: 'number',
-      description: 'Current pan Y.',
+      name: "isOpen",
+      type: "boolean",
+      description: "Whether the bound Root is currently open.",
+    },
+  ],
+  "api-zoom-ref": [
+    {
+      name: "zoom",
+      type: "number",
+      description: "Current zoom level.",
     },
     {
-      name: 'zoomIn',
-      type: '() => void',
-      description: 'Step zoom in by zoomStep.',
+      name: "maxZoom",
+      type: "number",
+      description: "Resolved maximum zoom.",
     },
     {
-      name: 'zoomOut',
-      type: '() => void',
-      description: 'Step zoom out by zoomStep.',
+      name: "offsetX",
+      type: "number",
+      description: "Current pan X.",
     },
     {
-      name: 'zoomTo',
-      type: '(target: number, options?: { rapid?: boolean; dx?: number; dy?: number }) => void',
-      description: 'Zoom to an absolute level, optionally recentering.',
+      name: "offsetY",
+      type: "number",
+      description: "Current pan Y.",
     },
     {
-      name: 'reset',
-      type: '(rapid?: boolean) => void',
-      description: 'Reset zoom and pan to the resting state.',
+      name: "zoomIn",
+      type: "() => void",
+      description: "Step zoom in by zoomStep.",
+    },
+    {
+      name: "zoomOut",
+      type: "() => void",
+      description: "Step zoom out by zoomStep.",
+    },
+    {
+      name: "zoomTo",
+      type: "(target: number, options?: { rapid?: boolean; dx?: number; dy?: number }) => void",
+      description: "Zoom to an absolute level, optionally recentering.",
+    },
+    {
+      name: "reset",
+      type: "(rapid?: boolean) => void",
+      description: "Reset zoom and pan to the resting state.",
     },
   ],
 };
 
 export const generatedAttributes: Record<string, AttrRow[]> = {
-  'api-root': [],
-  'api-trigger': [
+  "api-root": [],
+  "api-trigger": [
     {
-      name: 'data-ramka-trigger',
-      description: 'Always present on the trigger element.',
+      name: "data-ramka-trigger",
+      description: "Always present on the trigger element.",
     },
     {
-      name: 'data-popup-open',
-      description:
-        "Present while the lightbox is open and this trigger opened it (by click, or as the trigger `handle.open(itemId)` morphed from). Other triggers of the gallery don't get it; use `data-active` for the one showing the current item.",
+      name: "data-popup-open",
+      description: "Present while the lightbox is open and this trigger opened it (by click, or as the trigger `handle.open(itemId)` morphed from). Other triggers of the gallery don't get it; use `data-active` for the one showing the current item.",
     },
     {
-      name: 'data-active',
-      description: 'Present when this trigger’s index is the active item.',
+      name: "data-active",
+      description: "Present when this trigger’s index is the active item.",
     },
     {
-      name: 'data-morph-target',
-      description:
-        'Present on the resolved morph element while it is the open/close morph source: the trigger root by default, or the node designated via `morphRef` when attached. Style hide/opacity against this attribute directly — do not assume it lives on the Trigger button.',
+      name: "data-morph-target",
+      description: "Present on the resolved morph element while it is the open/close morph source: the trigger root by default, or the node designated via `morphRef` when attached. Style hide/opacity against this attribute directly — do not assume it lives on the Trigger button.",
     },
     {
-      name: 'data-crossfade',
-      description: 'Reflects the crossfade prop: `open` | `close` | `both`.',
+      name: "data-crossfade",
+      description: "Reflects the crossfade prop: `open` | `close` | `both`.",
     },
   ],
-  'api-portal': [
+  "api-portal": [
     {
-      name: 'data-ramka-portal',
-      description: 'Always present on the portal host element.',
+      name: "data-ramka-portal",
+      description: "Always present on the portal host element.",
     },
   ],
-  'api-content': [
+  "api-content": [
     {
-      name: 'data-ramka-content',
-      description: 'Always present on the dialog surface.',
+      name: "data-ramka-content",
+      description: "Always present on the dialog surface.",
     },
     {
-      name: 'data-open',
-      description: 'Present while the lightbox is open.',
+      name: "data-open",
+      description: "Present while the lightbox is open.",
     },
     {
-      name: 'data-closed',
-      description: 'Present while the lightbox is closed (still rendered).',
+      name: "data-closed",
+      description: "Present while the lightbox is closed (still rendered).",
     },
     {
-      name: 'data-pulling',
-      description: 'Present while a pull-to-dismiss drag is in progress.',
+      name: "data-pulling",
+      description: "Present while a pull-to-dismiss drag is in progress.",
     },
     {
-      name: 'data-pull-snapping',
-      description:
-        'Present while a cancelled pull springs back to rest. `data-pulling` is dropped on release so chrome can transition; this latch keeps pull-only layout (overflow, shell hide) until the item is parked.',
+      name: "data-pull-snapping",
+      description: "Present while a cancelled pull springs back to rest. `data-pulling` is dropped on release so chrome can transition; this latch keeps pull-only layout (overflow, shell hide) until the item is parked.",
     },
     {
-      name: 'data-pull-dismissing',
-      description: 'Present while the dismiss animation runs after crossing the threshold.',
+      name: "data-pull-dismissing",
+      description: "Present while the dismiss animation runs after crossing the threshold.",
     },
     {
-      name: 'data-zooming',
-      description: 'Present during an active pinch/zoom gesture (blocks pull-to-dismiss).',
+      name: "data-zooming",
+      description: "Present during an active pinch/zoom gesture (blocks pull-to-dismiss).",
     },
     {
-      name: 'data-zoomed',
-      description: 'Present when content zoom is greater than 1× (held through zoom-out animation).',
-    },
-  ],
-  'api-stage': [
-    {
-      name: 'data-ramka-stage',
-      description: 'Always present on the media interaction stage.',
+      name: "data-zoomed",
+      description: "Present when content zoom is greater than 1× (held through zoom-out animation).",
     },
   ],
-  'api-backdrop': [
+  "api-stage": [
     {
-      name: 'data-ramka-backdrop',
-      description: 'Always present on the backdrop element.',
-    },
-    {
-      name: 'data-open',
-      description: 'Present while the lightbox is open.',
-    },
-    {
-      name: 'data-closed',
-      description: 'Present while the lightbox is closed (still rendered).',
-    },
-    {
-      name: 'data-pulling',
-      description: 'Present while pull-to-dismiss is active (mirrors Content).',
-    },
-    {
-      name: 'data-pull-snapping',
-      description: 'Present while a cancelled pull springs back (mirrors Content).',
+      name: "data-ramka-stage",
+      description: "Always present on the media interaction stage.",
     },
   ],
-  'api-close': [
+  "api-backdrop": [
     {
-      name: 'data-ramka-close',
-      description: 'Always present on the close button.',
+      name: "data-ramka-backdrop",
+      description: "Always present on the backdrop element.",
+    },
+    {
+      name: "data-open",
+      description: "Present while the lightbox is open.",
+    },
+    {
+      name: "data-closed",
+      description: "Present while the lightbox is closed (still rendered).",
+    },
+    {
+      name: "data-pulling",
+      description: "Present while pull-to-dismiss is active (mirrors Content).",
+    },
+    {
+      name: "data-pull-snapping",
+      description: "Present while a cancelled pull springs back (mirrors Content).",
     },
   ],
-  'api-item': [
+  "api-close": [
     {
-      name: 'data-ramka-item',
-      description: 'Always present on the item element.',
-    },
-    {
-      name: 'data-active',
-      description: 'Present when this item is the active index.',
-    },
-    {
-      name: 'data-index',
-      description: 'The item index as a string.',
-    },
-    {
-      name: 'data-skip-fade',
-      description: 'Transient during view-transition open — suppress consumer entrance fades on the destination item.',
-    },
-    {
-      name: 'data-ssr-active',
-      description:
-        'Present ONLY in server-rendered HTML, on the active item of a page that server-renders an open lightbox. Carries `scroll-initial-target: nearest` (delivered by `Lightbox.Slides`), so engines that support it scroll the Slides scrollport to the active slide during initial layout — before first paint, for any slide widths. Cleared during hydration; never set on the client.',
+      name: "data-ramka-close",
+      description: "Always present on the close button.",
     },
   ],
-  'api-media': [
+  "api-item": [
     {
-      name: 'data-ramka-media',
-      description: 'Always present on the media host.',
+      name: "data-ramka-item",
+      description: "Always present on the item element.",
     },
     {
-      name: 'data-placeholder',
-      description: 'Present while the open-morph placeholder canvas is bridging.',
+      name: "data-active",
+      description: "Present when this item is the active index.",
     },
     {
-      name: 'data-width',
-      description: 'Present when a structural fit-box width is resolved (prop or img dims).',
+      name: "data-index",
+      description: "The item index as a string.",
     },
     {
-      name: 'data-height',
-      description: 'Present when a structural fit-box height is resolved (prop or img dims).',
-    },
-  ],
-  'api-slides': [
-    {
-      name: 'data-ramka-slides',
-      description: 'Always present on the slides scrollport.',
+      name: "data-skip-fade",
+      description: "Transient during view-transition open — suppress consumer entrance fades on the destination item.",
     },
     {
-      name: 'data-active-index',
-      description: 'Current active index.',
-    },
-    {
-      name: 'data-direction',
-      description: '`forward` or `backward`.',
-    },
-    {
-      name: 'data-orientation',
-      description: 'Always `horizontal`.',
-    },
-    {
-      name: 'data-ssr-shift',
-      description:
-        "Present while the `ssrSlideShift` transform stand-in is applied: from the server render of an open lightbox until the mount layout effect swaps the real scroll offset in (same commit — the swap never paints). While set, every slide is translated so the active one occupies the scrollport at scroll offset 0, and the scrollport's `overflow-x` is frozen so a pre-hydration swipe can't reveal the empty positions the translated slides vacated.",
+      name: "data-ssr-active",
+      description: "Present ONLY in server-rendered HTML, on the active item of a page that server-renders an open lightbox. Carries `scroll-initial-target: nearest` (delivered by `Lightbox.Slides`), so engines that support it scroll the Slides scrollport to the active slide during initial layout — before first paint, for any slide widths. Cleared during hydration; never set on the client.",
     },
   ],
-  'api-virtual-slides': [
+  "api-media": [
     {
-      name: 'data-ramka-slides',
-      description: 'Always present on the slides scrollport.',
+      name: "data-ramka-media",
+      description: "Always present on the media host.",
     },
     {
-      name: 'data-active-index',
-      description: 'Current active index.',
+      name: "data-placeholder",
+      description: "Present while the open-morph placeholder canvas is bridging.",
     },
     {
-      name: 'data-direction',
-      description: '`forward` or `backward`.',
+      name: "data-width",
+      description: "Present when a structural fit-box width is resolved (prop or img dims).",
     },
     {
-      name: 'data-orientation',
-      description: 'Always `horizontal`.',
-    },
-  ],
-  'api-slide': [
-    {
-      name: 'data-ramka-slide',
-      description: 'Always present on the slide element.',
+      name: "data-height",
+      description: "Present when a structural fit-box height is resolved (prop or img dims).",
     },
   ],
-  'api-previous': [
+  "api-slides": [
     {
-      name: 'data-ramka-previous',
-      description: 'Always present on the previous button.',
+      name: "data-ramka-slides",
+      description: "Always present on the slides scrollport.",
     },
     {
-      name: 'data-disabled',
-      description: 'Present when navigation is unavailable.',
-    },
-  ],
-  'api-next': [
-    {
-      name: 'data-ramka-next',
-      description: 'Always present on the next button.',
+      name: "data-active-index",
+      description: "Current active index.",
     },
     {
-      name: 'data-disabled',
-      description: 'Present when navigation is unavailable.',
+      name: "data-direction",
+      description: "`forward` or `backward`.",
     },
-  ],
-  'api-counter': [
     {
-      name: 'data-ramka-counter',
-      description: 'Always present on the counter element.',
+      name: "data-orientation",
+      description: "Always `horizontal`.",
+    },
+    {
+      name: "data-ssr-shift",
+      description: "Present while the `ssrSlideShift` transform stand-in is applied: from the server render of an open lightbox until the mount layout effect swaps the real scroll offset in (same commit — the swap never paints). While set, every slide is translated so the active one occupies the scrollport at scroll offset 0, and the scrollport's `overflow-x` is frozen so a pre-hydration swipe can't reveal the empty positions the translated slides vacated.",
     },
   ],
-  'api-caption': [
+  "api-virtual-slides": [
     {
-      name: 'data-ramka-caption',
-      description: 'Always present on the caption element.',
+      name: "data-ramka-slides",
+      description: "Always present on the slides scrollport.",
     },
     {
-      name: 'data-has-caption',
-      description: 'Present when the active item has a caption.',
-    },
-  ],
-  'api-thumbnail-group': [
-    {
-      name: 'data-ramka-thumbnail-group',
-      description: 'Always present on the thumbnail group (tablist).',
+      name: "data-active-index",
+      description: "Current active index.",
     },
     {
-      name: 'data-focus-within',
-      description: 'Present when focus is inside the group.',
+      name: "data-direction",
+      description: "`forward` or `backward`.",
+    },
+    {
+      name: "data-orientation",
+      description: "Always `horizontal`.",
     },
   ],
-  'api-thumbnail': [
+  "api-slide": [
     {
-      name: 'data-ramka-thumbnail',
-      description: 'Always present on the thumbnail button.',
-    },
-    {
-      name: 'data-active',
-      description: 'Present when this thumbnail’s index is active.',
-    },
-    {
-      name: 'data-index',
-      description: 'The thumbnail index as a string.',
+      name: "data-ramka-slide",
+      description: "Always present on the slide element.",
     },
   ],
-  'api-thumbnail-strip': [
+  "api-previous": [
     {
-      name: 'data-ramka-thumbnail-strip',
-      description: 'Always present on the thumbnail strip root.',
+      name: "data-ramka-previous",
+      description: "Always present on the previous button.",
     },
     {
-      name: 'data-ramka-thumbnail-strip-track',
-      description: 'Always present on the scroll-linked tablist track.',
-    },
-    {
-      name: 'data-scrubbing',
-      description: 'Present while a discrete-nav scrub animation is in flight.',
-    },
-    {
-      name: 'data-positioned',
-      description:
-        "Present once the track has actually been positioned against the Slides scroller (first successful measure-and-sync — set in a layout effect, so for client-side opens it lands before the strip's first paint). Not set by bailed attempts, e.g. while the Slides viewport hasn't registered yet. Absent in server-rendered HTML: scroll/transform positions cannot be serialized, so a server-rendered strip sits at offset 0 until hydration. Hide the strip until this attribute lands to avoid the visible snap on pages that server-render an open lightbox.",
+      name: "data-disabled",
+      description: "Present when navigation is unavailable.",
     },
   ],
-  'api-thumbnail-strip-track': [],
-  'api-zoom': [
+  "api-next": [
     {
-      name: 'data-ramka-zoom',
-      description: 'Always present on the zoom container.',
+      name: "data-ramka-next",
+      description: "Always present on the next button.",
     },
     {
-      name: 'data-zoom',
-      description: 'Present when zoom > 1.',
-    },
-    {
-      name: 'data-dragging',
-      description: 'Present while panning with a pointer.',
+      name: "data-disabled",
+      description: "Present when navigation is unavailable.",
     },
   ],
-  'api-zoom-in': [
+  "api-counter": [
     {
-      name: 'data-ramka-zoom-in',
-      description: 'Always present on the zoom-in button.',
-    },
-    {
-      name: 'data-disabled',
-      description: 'Present when zoom-in is unavailable.',
+      name: "data-ramka-counter",
+      description: "Always present on the counter element.",
     },
   ],
-  'api-zoom-out': [
+  "api-caption": [
     {
-      name: 'data-ramka-zoom-out',
-      description: 'Always present on the zoom-out button.',
+      name: "data-ramka-caption",
+      description: "Always present on the caption element.",
     },
     {
-      name: 'data-disabled',
-      description: 'Present when zoom-out is unavailable.',
-    },
-  ],
-  'api-csp-provider': [],
-  'api-view-transition-document': [
-    {
-      name: 'data-ramka-view-transition',
-      description: 'Present during a morph. Value is `opening` or `closing`.',
-    },
-    {
-      name: 'data-ramka-crossfade',
-      description:
-        'Present while the morph dissolves trigger↔item snapshots (Trigger `crossfade` is active for this phase). Absent for the default hard-cut.',
-    },
-    {
-      name: 'data-ramka-vt-preset',
-      description:
-        'Present during a morph. Value is the active `viewTransition` timing preset name (`default`, `snappy`, `relaxed`, `spring`) — read by the composited morph and available to skin CSS for per-preset styling.',
-    },
-    {
-      name: 'data-ramka-vt-isolate',
-      description:
-        "Present during a morph ONLY when the page declares foreign `view-transition-name`s that must be neutralized so they don't ride over the morph. Kept off otherwise: the rule's universal selector makes the attribute flip a full-document style invalidation, which on large DOMs is the dominant cost of starting (and finishing) a morph.",
+      name: "data-has-caption",
+      description: "Present when the active item has a caption.",
     },
   ],
-  'api-use-payload': [],
-  'api-use-trigger-context': [],
-  'api-use-item-context': [],
-  'api-use-media-context': [],
-  'api-use-stage-context': [],
-  'api-create-handle': [],
-  'api-zoom-ref': [],
+  "api-thumbnail-group": [
+    {
+      name: "data-ramka-thumbnail-group",
+      description: "Always present on the thumbnail group (tablist).",
+    },
+    {
+      name: "data-focus-within",
+      description: "Present when focus is inside the group.",
+    },
+  ],
+  "api-thumbnail": [
+    {
+      name: "data-ramka-thumbnail",
+      description: "Always present on the thumbnail button.",
+    },
+    {
+      name: "data-active",
+      description: "Present when this thumbnail’s index is active.",
+    },
+    {
+      name: "data-index",
+      description: "The thumbnail index as a string.",
+    },
+  ],
+  "api-thumbnail-strip": [
+    {
+      name: "data-ramka-thumbnail-strip",
+      description: "Always present on the thumbnail strip root.",
+    },
+    {
+      name: "data-ramka-thumbnail-strip-track",
+      description: "Always present on the scroll-linked tablist track.",
+    },
+    {
+      name: "data-scrubbing",
+      description: "Present while a discrete-nav scrub animation is in flight.",
+    },
+    {
+      name: "data-positioned",
+      description: "Present once the track has actually been positioned against the Slides scroller (first successful measure-and-sync — set in a layout effect, so for client-side opens it lands before the strip's first paint). Not set by bailed attempts, e.g. while the Slides viewport hasn't registered yet. Absent in server-rendered HTML: scroll/transform positions cannot be serialized, so a server-rendered strip sits at offset 0 until hydration. Hide the strip until this attribute lands to avoid the visible snap on pages that server-render an open lightbox.",
+    },
+  ],
+  "api-thumbnail-strip-track": [],
+  "api-zoom": [
+    {
+      name: "data-ramka-zoom",
+      description: "Always present on the zoom container.",
+    },
+    {
+      name: "data-zoom",
+      description: "Present when zoom > 1.",
+    },
+    {
+      name: "data-dragging",
+      description: "Present while panning with a pointer.",
+    },
+  ],
+  "api-zoom-in": [
+    {
+      name: "data-ramka-zoom-in",
+      description: "Always present on the zoom-in button.",
+    },
+    {
+      name: "data-disabled",
+      description: "Present when zoom-in is unavailable.",
+    },
+  ],
+  "api-zoom-out": [
+    {
+      name: "data-ramka-zoom-out",
+      description: "Always present on the zoom-out button.",
+    },
+    {
+      name: "data-disabled",
+      description: "Present when zoom-out is unavailable.",
+    },
+  ],
+  "api-csp-provider": [],
+  "api-view-transition-document": [
+    {
+      name: "data-ramka-view-transition",
+      description: "Present during a morph. Value is `opening` or `closing`.",
+    },
+    {
+      name: "data-ramka-crossfade",
+      description: "Present while the morph dissolves trigger↔item snapshots (Trigger `crossfade` is active for this phase). Absent for the default hard-cut.",
+    },
+    {
+      name: "data-ramka-vt-preset",
+      description: "Present during a morph. Value is the active `viewTransition` timing preset name (`default`, `snappy`, `relaxed`, `spring`) — read by the composited morph and available to skin CSS for per-preset styling.",
+    },
+    {
+      name: "data-ramka-vt-isolate",
+      description: "Present during a morph ONLY when the page declares foreign `view-transition-name`s that must be neutralized so they don't ride over the morph. Kept off otherwise: the rule's universal selector makes the attribute flip a full-document style invalidation, which on large DOMs is the dominant cost of starting (and finishing) a morph.",
+    },
+  ],
+  "api-use-payload": [],
+  "api-use-trigger-context": [],
+  "api-use-item-context": [],
+  "api-use-media-context": [],
+  "api-use-stage-context": [],
+  "api-create-handle": [],
+  "api-zoom-ref": [],
 };
 
 export const generatedCssVariables: Record<string, CssVarRow[]> = {
-  'api-root': [],
-  'api-trigger': [],
-  'api-portal': [],
-  'api-content': [
+  "api-root": [],
+  "api-trigger": [],
+  "api-portal": [],
+  "api-content": [
     {
-      name: '--lightbox-pull-progress',
-      description: '0 at rest → 1 at the dismiss threshold. Drive backdrop/content opacity from this.',
+      name: "--lightbox-pull-progress",
+      description: "0 at rest → 1 at the dismiss threshold. Drive backdrop/content opacity from this.",
     },
     {
-      name: '--lightbox-pull-snap-duration',
-      description:
-        "Duration of the pull-to-dismiss snap-back, published only while the cancelled pull springs back to rest. Reference it in your transition so progress-derived visuals stay in lockstep with the item's spring, e.g. `transition: opacity var(--lightbox-pull-snap-duration, 300ms) var(--lightbox-pull-snap-easing, ease)`.",
+      name: "--lightbox-pull-snap-duration",
+      description: "Duration of the pull-to-dismiss snap-back, published only while the cancelled pull springs back to rest. Reference it in your transition so progress-derived visuals stay in lockstep with the item's spring, e.g. `transition: opacity var(--lightbox-pull-snap-duration, 300ms) var(--lightbox-pull-snap-easing, ease)`.",
     },
     {
-      name: '--lightbox-pull-snap-easing',
-      description:
-        "Easing of the pull-to-dismiss snap-back (a velocity-aware spring, published only during the spring-back). Pair with `--lightbox-pull-snap-duration` so backdrop/chrome fades match the item's snap-back exactly.",
+      name: "--lightbox-pull-snap-easing",
+      description: "Easing of the pull-to-dismiss snap-back (a velocity-aware spring, published only during the spring-back). Pair with `--lightbox-pull-snap-duration` so backdrop/chrome fades match the item's snap-back exactly.",
     },
     {
-      name: '--lightbox-zoom-progress',
-      description:
-        '0 at 1× → 1 once zoom has risen by 1× above min (e.g. 2× when min is 1). Written by the active `Lightbox.Zoom` from the *visual* scale (live WAAPI transform while a discrete zoom animates; React zoom otherwise). Cleared when zoom returns to rest. Drive sibling dim/blur from this, e.g. `filter: opacity(calc(1 - var(--lightbox-zoom-progress, 0))) blur(calc(var(--lightbox-zoom-progress, 0) * 6px))`.',
+      name: "--lightbox-zoom-progress",
+      description: "0 at 1× → 1 once zoom has risen by 1× above min (e.g. 2× when min is 1). Written by the active `Lightbox.Zoom` from the *visual* scale (live WAAPI transform while a discrete zoom animates; React zoom otherwise). Cleared when zoom returns to rest. Drive sibling dim/blur from this, e.g. `filter: opacity(calc(1 - var(--lightbox-zoom-progress, 0))) blur(calc(var(--lightbox-zoom-progress, 0) * 6px))`.",
     },
   ],
-  'api-stage': [],
-  'api-backdrop': [
+  "api-stage": [],
+  "api-backdrop": [
     {
-      name: '--lightbox-pull-progress',
-      description: 'Same progress variable as Content during pull-to-dismiss.',
+      name: "--lightbox-pull-progress",
+      description: "Same progress variable as Content during pull-to-dismiss.",
     },
     {
-      name: '--lightbox-pull-snap-duration',
-      description: 'Same snap-back duration variable as Content during pull-to-dismiss.',
+      name: "--lightbox-pull-snap-duration",
+      description: "Same snap-back duration variable as Content during pull-to-dismiss.",
     },
     {
-      name: '--lightbox-pull-snap-easing',
-      description: 'Same snap-back easing variable as Content during pull-to-dismiss.',
-    },
-  ],
-  'api-close': [],
-  'api-item': [],
-  'api-media': [],
-  'api-slides': [],
-  'api-virtual-slides': [],
-  'api-slide': [],
-  'api-previous': [],
-  'api-next': [],
-  'api-counter': [],
-  'api-caption': [],
-  'api-thumbnail-group': [],
-  'api-thumbnail': [],
-  'api-thumbnail-strip': [
-    {
-      name: '--lightbox-thumbnail-strip-travel',
-      description:
-        'End `translateX` travel for the scroll link (negative px length to center the last thumb — `(count - 1) * step` when thumbs are uniform). Set on the ThumbnailStripTrack.',
+      name: "--lightbox-pull-snap-easing",
+      description: "Same snap-back easing variable as Content during pull-to-dismiss.",
     },
   ],
-  'api-thumbnail-strip-track': [],
-  'api-zoom': [],
-  'api-zoom-in': [],
-  'api-zoom-out': [],
-  'api-csp-provider': [],
-  'api-view-transition-document': [
+  "api-close": [],
+  "api-item": [],
+  "api-media": [],
+  "api-slides": [],
+  "api-virtual-slides": [],
+  "api-slide": [],
+  "api-previous": [],
+  "api-next": [],
+  "api-counter": [],
+  "api-caption": [],
+  "api-thumbnail-group": [],
+  "api-thumbnail": [],
+  "api-thumbnail-strip": [
     {
-      name: '--lightbox-morph-old-opacity',
-      description: 'Opacity of the old morph snapshot on the hard-cut path (no document crossfade).',
-    },
-    {
-      name: '--lightbox-morph-new-opacity',
-      description: 'Opacity of the new morph snapshot on the hard-cut path (1 on open, 0 on close).',
-    },
-    {
-      name: '--lightbox-vt-duration',
-      description:
-        "Morph + root-snapshot duration from the Root's `viewTransition` timing preset. WRITTEN BY THE LIBRARY in two places — do not set it yourself: onto `documentElement` during a morph (read it in document-level `::view-transition-*` rules, e.g. `calc(var(--lightbox-vt-duration) * 0.5)` for a derived track), and always onto the Portal host, so skin open/close fades inside the portal can use the preset's clock even when no morph runs (non-VT browsers, reduced motion, low-end fallback), e.g. `transition: opacity var(--lightbox-vt-duration, 360ms) ease-out`.",
-    },
-    {
-      name: '--lightbox-vt-easing',
-      description:
-        'Easing for `::view-transition-group(lightbox-morph)` and the *open* crossfade dissolve. Written by the library from the `viewTransition` preset, like `--lightbox-vt-duration` (during a morph on `documentElement`, always on the Portal host). Close dissolve uses `--lightbox-vt-crossfade-close-easing` (a shorter complementary fade, not the morph curve) so the item yields before the size settle.',
-    },
-    {
-      name: '--lightbox-vt-crossfade-close-easing',
-      description:
-        'Close trigger↔item snapshot dissolve, used while `data-ramka-view-transition="closing"` and `data-ramka-crossfade` are set. Modest ease-out on a shorter window that fades the trigger in over the opaque item. Written by the library onto `documentElement` during a morph — do not set it yourself.',
-    },
-    {
-      name: '--lightbox-vt-root-easing',
-      description:
-        'Easing for the root snapshot cross-fade (`::view-transition-old/new(root)`). Written by the library from the `viewTransition` preset, like `--lightbox-vt-duration` (during a morph on `documentElement`, always on the Portal host). A good default for skin backdrop/content fades.',
+      name: "--lightbox-thumbnail-strip-travel",
+      description: "End `translateX` travel for the scroll link (negative px length to center the last thumb — `(count - 1) * step` when thumbs are uniform). Set on the ThumbnailStripTrack.",
     },
   ],
-  'api-use-payload': [],
-  'api-use-trigger-context': [],
-  'api-use-item-context': [],
-  'api-use-media-context': [],
-  'api-use-stage-context': [],
-  'api-create-handle': [],
-  'api-zoom-ref': [],
+  "api-thumbnail-strip-track": [],
+  "api-zoom": [],
+  "api-zoom-in": [],
+  "api-zoom-out": [],
+  "api-csp-provider": [],
+  "api-view-transition-document": [
+    {
+      name: "--lightbox-morph-old-opacity",
+      description: "Opacity of the old morph snapshot on the hard-cut path (no document crossfade).",
+    },
+    {
+      name: "--lightbox-morph-new-opacity",
+      description: "Opacity of the new morph snapshot on the hard-cut path (1 on open, 0 on close).",
+    },
+    {
+      name: "--lightbox-vt-duration",
+      description: "Morph + root-snapshot duration from the Root's `viewTransition` timing preset. WRITTEN BY THE LIBRARY in two places — do not set it yourself: onto `documentElement` during a morph (read it in document-level `::view-transition-*` rules, e.g. `calc(var(--lightbox-vt-duration) * 0.5)` for a derived track), and always onto the Portal host, so skin open/close fades inside the portal can use the preset's clock even when no morph runs (non-VT browsers, reduced motion, low-end fallback), e.g. `transition: opacity var(--lightbox-vt-duration, 360ms) ease-out`.",
+    },
+    {
+      name: "--lightbox-vt-easing",
+      description: "Easing for `::view-transition-group(lightbox-morph)` and the *open* crossfade dissolve. Written by the library from the `viewTransition` preset, like `--lightbox-vt-duration` (during a morph on `documentElement`, always on the Portal host). Close dissolve uses `--lightbox-vt-crossfade-close-easing` (a shorter complementary fade, not the morph curve) so the item yields before the size settle.",
+    },
+    {
+      name: "--lightbox-vt-crossfade-close-easing",
+      description: "Close trigger↔item snapshot dissolve, used while `data-ramka-view-transition=\"closing\"` and `data-ramka-crossfade` are set. Modest ease-out on a shorter window that fades the trigger in over the opaque item. Written by the library onto `documentElement` during a morph — do not set it yourself.",
+    },
+    {
+      name: "--lightbox-vt-root-easing",
+      description: "Easing for the root snapshot cross-fade (`::view-transition-old/new(root)`). Written by the library from the `viewTransition` preset, like `--lightbox-vt-duration` (during a morph on `documentElement`, always on the Portal host). A good default for skin backdrop/content fades.",
+    },
+  ],
+  "api-use-payload": [],
+  "api-use-trigger-context": [],
+  "api-use-item-context": [],
+  "api-use-media-context": [],
+  "api-use-stage-context": [],
+  "api-create-handle": [],
+  "api-zoom-ref": [],
 };
