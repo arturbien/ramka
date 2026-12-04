@@ -963,6 +963,11 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     // Restored after the open morph; applied inside the VT callback so only the
     // "new" (destination) snapshot sees the Firefox full-bleed inset.
     let restoreFirefoxCaptureInset: CaptureInsetRestore | null = null;
+    // The element the VT callback names, kept so `finished` clears that one.
+    // Re-resolving there would find whichever item is active by then — after
+    // an arrow key during the morph, a different one — and leave this name
+    // behind to collide with the one close sets.
+    let namedItemTarget: HTMLElement | null = null;
 
     const transition = startViewTransition(() => {
       if (canMorph) {
@@ -986,6 +991,7 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
         );
         if (itemTarget) {
           setMorphName(itemTarget);
+          namedItemTarget = itemTarget;
           restoreFirefoxCaptureInset = applyFirefoxFullBleedCaptureInset(itemTarget);
         }
       }
@@ -1006,14 +1012,8 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       restoreFirefoxCaptureInset = null;
       if (getConfig().closeGenRef.current !== gen) return;
       const cfg = getConfig();
-      const itemEl = cfg.activeItemElementRef.current;
-      const itemTarget = findDestinationMorphTarget(
-        itemEl,
-        cfg.itemMorphElementsRef.current,
-        cfg.destinationMorphElementRef.current,
-      );
-      if (itemTarget) {
-        clearMorphName(itemTarget);
+      if (namedItemTarget) {
+        clearMorphName(namedItemTarget);
       }
       clearMorphState(docEl, morphStateToken);
 
