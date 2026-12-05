@@ -473,6 +473,17 @@ export default function EndlessReelsPage() {
     countRef.current = reels.length;
   });
 
+  // Scrolling into the loaded end mid-fetch would rubber-band the whole page,
+  // sidebar included. Only the root element's value applies to page scroll.
+  React.useEffect(() => {
+    const html = document.documentElement;
+    const previous = html.style.overscrollBehaviorY;
+    html.style.overscrollBehaviorY = 'none';
+    return () => {
+      html.style.overscrollBehaviorY = previous;
+    };
+  }, []);
+
   const sentinelRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     const sentinel = sentinelRef.current;
