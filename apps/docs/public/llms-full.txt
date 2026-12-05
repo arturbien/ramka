@@ -11452,6 +11452,7 @@ An infinite vertical video feed: orientation="vertical" stacks the slides in a c
 
 import * as React from 'react';
 import Image from 'next/image';
+import { useWindowVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import * as Lightbox from '@ramka/react/lightbox';
 import { ChevronDown, ChevronLeft, ChevronUp, LoaderCircle, Play, Volume2, VolumeX } from 'lucide-react';
 
@@ -11473,7 +11474,9 @@ import { CLIPS, clipPoster, clipThumb, clipVideo, type Clip } from './clips';
  * The feed is paged like an API: the grid asks for the next page as its end
  * nears, the open viewer as the active reel gets within `LOAD_AHEAD` of the
  * last one. `Lightbox.VirtualSlides` keeps only the reels around the active
- * one in the DOM, so the list can grow without limit.
+ * one in the DOM and the grid is virtualized by rows, so the list can grow
+ * without limit. When the reel being viewed has no mounted tile, `reveal`
+ * scrolls its row back so the close morph has a tile to land on.
  *
  * Instant playback comes from three things:
  * - While you watch, the opening seconds of the reels around the active one
@@ -11510,6 +11513,24 @@ const reelIconButton =
 // Portrait frame: full-bleed on phones, a centered 9:16 column on desktop.
 const FRAME_WIDTH = 720;
 const FRAME_HEIGHT = 1280;
+
+const GRID_GAP_PX = 12;
+// Same breakpoint as Tailwind's `sm`.
+const THREE_COLUMNS_QUERY = '(min-width: 640px)';
+
+function subscribeColumns(onChange: () => void) {
+  const list = window.matchMedia(THREE_COLUMNS_QUERY);
+  list.addEventListener('change', onChange);
+  return () => list.removeEventListener('change', onChange);
+}
+
+function useColumns() {
+  return React.useSyncExternalStore(
+    subscribeColumns,
+    () => (window.matchMedia(THREE_COLUMNS_QUERY).matches ? 3 : 2),
+    () => 2,
+  );
+}
 
 /**
  * Deterministic page contents: every page is the whole clip pool in a
@@ -11729,6 +11750,129 @@ function ReelVideo({
   );
 }
 
+// Its own component so scrolling re-renders only the grid, not the Root.
+function ReelGrid({
+  reels,
+  open,
+  virtualizerRef,
+  columnsRef,
+}: {
+  reels: Reel[];
+  open: boolean;
+  virtualizerRef: React.RefObject<Virtualizer<Window, Element> | null>;
+  columnsRef: React.RefObject<number>;
+}) {
+  const columns = useColumns();
+
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = React.useState({ width: 0, top: 0 });
+  React.useLayoutEffect(() => {
+    const list = listRef.current!;
+    const update = () => {
+      const width = list.clientWidth;
+      const top = list.getBoundingClientRect().top + window.scrollY;
+      setLayout((prev) => (prev.width === width && prev.top === top ? prev : { width, top }));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+
+  const tileWidth = layout.width ? (layout.width - GRID_GAP_PX * (columns - 1)) / columns : 160;
+  const rowHeight = (tileWidth * FRAME_HEIGHT) / FRAME_WIDTH + GRID_GAP_PX;
+  const virtualizer = useWindowVirtualizer({
+    count: Math.ceil(reels.length / columns),
+    estimateSize: () => rowHeight,
+    overscan: 2,
+    scrollMargin: layout.top,
+  });
+
+  React.useLayoutEffect(() => {
+    virtualizerRef.current = virtualizer;
+    columnsRef.current = columns;
+  });
+  React.useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [virtualizer, rowHeight]);
+
+  return (
+    <div ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+      {virtualizer.getVirtualItems().map((row) => (
+        <div
+          key={row.key}
+          className="absolute inset-x-0 top-0 grid gap-3"
+          style={{
+            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+            transform: `translateY(${row.start - layout.top}px)`,
+          }}
+        >
+          {reels.slice(row.index * columns, (row.index + 1) * columns).map((reel, column) => (
+            <ReelTile
+              key={reel.id}
+              reel={reel}
+              following={reels[row.index * columns + column + 1]}
+              open={open}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Memoized so a scroll frame doesn't re-render tiles that were already mounted.
+const ReelTile = React.memo(function ReelTile({
+  reel,
+  following,
+  open,
+}: {
+  reel: Reel;
+  following: Reel | undefined;
+  open: boolean;
+}) {
+  const warm = () => {
+    if (open) return;
+    prefetchClips([clipVideo(reel.clip.id), ...(following ? [clipVideo(following.clip.id)] : [])]);
+  };
+  return (
+    <Lightbox.Trigger
+      itemId={reel.id}
+      // The tile and the reel each carry their own caption overlay, so
+      // dissolve between them both ways rather than stretching one.
+      crossfade="both"
+      onPointerEnter={warm}
+      onPointerDown={warm}
+      onFocus={warm}
+      // Breathing room for scrollTriggerIntoView: `block: 'nearest'` would
+      // otherwise leave the tile flush with the viewport edge.
+      className={`group relative block scroll-my-12 cursor-pointer overflow-hidden rounded-xl border-none bg-transparent p-0 ${triggerFocusClass}`}
+    >
+      {({ morphRef, imageRef }) => (
+        <div ref={morphRef} className="relative overflow-hidden rounded-xl bg-neutral-200 dark:bg-neutral-800">
+          <Image
+            ref={imageRef}
+            src={clipThumb(reel.clip.id)}
+            alt={`${reel.clip.author}: ${reel.clip.caption}`}
+            width={FRAME_WIDTH}
+            height={FRAME_HEIGHT}
+            unoptimized
+            loading="lazy"
+            className="block aspect-[9/16] w-full object-cover"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 pb-2 pt-8 text-start text-xs text-white">
+            <div className="flex items-center gap-1 font-semibold">
+              <Play aria-hidden className="h-3 w-3 fill-current" />
+              {reel.clip.author}
+            </div>
+            <div className="truncate text-white/80">{reel.clip.caption}</div>
+          </div>
+        </div>
+      )}
+    </Lightbox.Trigger>
+  );
+});
+
 export default function EndlessReelsPage() {
   const { reels, loading, loadMore } = useReelFeed();
   // Root starts on the first item, and opening that one isn't a change, so
@@ -11741,6 +11885,18 @@ export default function EndlessReelsPage() {
   const togglePause = (id: string) => setPausedId((current) => (current === id ? null : id));
 
   const itemIds = React.useMemo(() => reels.map((reel) => reel.id), [reels]);
+  const reelIndexRef = React.useRef(new Map<string, number>());
+  React.useLayoutEffect(() => {
+    reelIndexRef.current = new Map(itemIds.map((id, index) => [id, index]));
+  }, [itemIds]);
+
+  const virtualizerRef = React.useRef<Virtualizer<Window, Element> | null>(null);
+  const columnsRef = React.useRef(2);
+  const reveal = React.useCallback(({ itemId }: { itemId: string }) => {
+    const index = reelIndexRef.current.get(itemId);
+    if (index === undefined) return;
+    virtualizerRef.current?.scrollToIndex(Math.floor(index / columnsRef.current), { align: 'center' });
+  }, []);
 
   // The active reel is already loading itself; prime what comes after it,
   // the next reel first.
@@ -11795,8 +11951,8 @@ export default function EndlessReelsPage() {
         orientation="vertical"
         itemIds={itemIds}
         scrollTriggerIntoView={[
-          { type: 'onChange', behavior: 'instant' },
-          { type: 'onOpenComplete', behavior: 'instant' },
+          { type: 'onChange', behavior: 'instant', reveal },
+          { type: 'onOpenComplete', behavior: 'instant', reveal },
         ]}
         onValueChange={(_id, { index }) => {
           setActiveIndex(index);
@@ -11811,54 +11967,8 @@ export default function EndlessReelsPage() {
         }}
         onOpenChangeComplete={(open) => setReady(open)}
       >
-        <div className="grid max-w-xl grid-cols-2 gap-3 py-5 sm:grid-cols-3">
-          {reels.map((reel, index) => {
-            const warm = () => {
-              if (open) return;
-              const following = reels[index + 1];
-              prefetchClips([clipVideo(reel.clip.id), ...(following ? [clipVideo(following.clip.id)] : [])]);
-            };
-            return (
-              <Lightbox.Trigger
-                key={reel.id}
-                itemId={reel.id}
-                // The tile and the reel each carry their own caption overlay, so
-                // dissolve between them both ways rather than stretching one.
-                crossfade="both"
-                onPointerEnter={warm}
-                onPointerDown={warm}
-                onFocus={warm}
-                // Breathing room for scrollTriggerIntoView: `block: 'nearest'` would
-                // otherwise leave the tile flush with the viewport edge.
-                className={`group relative block scroll-my-12 cursor-pointer overflow-hidden rounded-xl border-none bg-transparent p-0 ${triggerFocusClass}`}
-              >
-                {({ morphRef, imageRef }) => (
-                  <div
-                    ref={morphRef}
-                    className="relative overflow-hidden rounded-xl bg-neutral-200 dark:bg-neutral-800"
-                  >
-                    <Image
-                      ref={imageRef}
-                      src={clipThumb(reel.clip.id)}
-                      alt={`${reel.clip.author}: ${reel.clip.caption}`}
-                      width={FRAME_WIDTH}
-                      height={FRAME_HEIGHT}
-                      unoptimized
-                      loading="lazy"
-                      className="block aspect-[9/16] w-full object-cover"
-                    />
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 pb-2 pt-8 text-start text-xs text-white">
-                      <div className="flex items-center gap-1 font-semibold">
-                        <Play aria-hidden className="h-3 w-3 fill-current" />
-                        {reel.clip.author}
-                      </div>
-                      <div className="truncate text-white/80">{reel.clip.caption}</div>
-                    </div>
-                  </div>
-                )}
-              </Lightbox.Trigger>
-            );
-          })}
+        <div className="max-w-xl py-5">
+          <ReelGrid reels={reels} open={open} virtualizerRef={virtualizerRef} columnsRef={columnsRef} />
         </div>
         <div ref={sentinelRef} className="flex h-16 max-w-xl items-center justify-center" aria-hidden>
           <LoaderCircle
