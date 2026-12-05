@@ -2,7 +2,7 @@ import { expect, test } from './support/test';
 import { openLightbox } from './support/lightbox';
 
 /**
- * Vertical orientation, on the Reels example (`orientation="vertical"`).
+ * Vertical orientation, on the Endless reels example (`orientation="vertical"`).
  *
  * The unit suite mocks `scrollTop` and slide offsets, so it proves the track
  * layer reads and writes the block axis consistently — only a browser proves
@@ -10,7 +10,7 @@ import { openLightbox } from './support/lightbox';
  * inline axis left untouched.
  */
 
-const REELS = '/examples/lightbox/reels';
+const REELS = '/examples/lightbox/endless-reels';
 const slides = '[data-ramka-slides]';
 
 async function scrollOffsets(page: import('@playwright/test').Page) {
@@ -61,9 +61,10 @@ test.describe('vertical orientation', () => {
   });
 
   test('returns exactly to the top edge at index 0', async ({ page }) => {
+    // Virtualized and endless: End lands on the last loaded reel, which is
+    // never one of the first few, and the next page loads behind it.
     await page.keyboard.press('End');
-    const lastIndex = String((await page.locator('[data-ramka-slide]').count()) - 1);
-    await expect(page.locator(slides)).toHaveAttribute('data-active-index', lastIndex);
+    await expect(page.locator(slides)).not.toHaveAttribute('data-active-index', /^[0-3]$/);
     expect((await scrollOffsets(page)).top).toBeGreaterThan(0);
 
     await page.keyboard.press('Home');

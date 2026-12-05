@@ -191,7 +191,7 @@ html.dark .lightbox-demo-backdrop-light {
 
 `orientation="vertical"` on Root turns Slides into a column you swipe up and down, for Reels-style feeds. Slides, VirtualSlides, the thumbnail strip's scroll link, and the server-rendered first paint all follow it, and reading direction no longer applies to the track. Size each slide along the column (for example `flex: 0 0 100%` with `height: 100%`). Content publishes `data-orientation` so chrome can sit along the track.
 
-The default `pullToClose` stays vertical, so on a vertical track it closes only past the first or last slide. Pass `"both"` to add a sideways pull from any slide, as the [Reels example](examples/lightbox/reels.md) does.
+The default `pullToClose` stays vertical, so on a vertical track it closes only past the first or last slide. Pass `"both"` to add a sideways pull from any slide, as the [Endless reels example](examples/lightbox/endless-reels.md) does.
 
 ## Zoom
 

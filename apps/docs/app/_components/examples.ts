@@ -97,16 +97,10 @@ export const lightboxExamples: ExampleLink[] = [
     description: 'Movie posters morph into a fullscreen <video> that auto-plays on becoming active.',
   },
   {
-    slug: 'reels',
-    title: 'Reels',
-    description:
-      'A vertical video feed: orientation="vertical" stacks the slides in a column you swipe up and down, and pullToClose="both" closes on a sideways pull from any reel or a vertical pull past the first or last.',
-  },
-  {
     slug: 'endless-reels',
     title: 'Endless reels',
     description:
-      'An infinite vertical video feed: Lightbox.VirtualSlides mounts only the reels near the active one, onValueChange loads the next page, and the next clips are fetched early so each reel is already playing as it scrolls in.',
+      'An infinite vertical video feed: orientation="vertical" stacks the slides in a column you swipe up and down, pullToClose="both" closes on a sideways pull from any reel, Lightbox.VirtualSlides mounts only the reels near the active one, and the next clips are fetched early so each reel is already playing as it scrolls in.',
     extraSources: [
       '(docs)/examples/lightbox/endless-reels/clips.ts',
       '(docs)/examples/lightbox/endless-reels/clip-prefetch.ts',

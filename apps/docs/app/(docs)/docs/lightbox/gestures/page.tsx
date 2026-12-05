@@ -120,7 +120,8 @@ export default function LightboxGesturesPage() {
         <p>
           The default <code className="text-xs">pullToClose</code> stays vertical, so on a vertical track it closes only
           past the first or last slide. Pass <code className="text-xs">&quot;both&quot;</code> to add a sideways pull
-          from any slide, as the <DocsLink href="/examples/lightbox/reels">Reels example</DocsLink> does.
+          from any slide, as the <DocsLink href="/examples/lightbox/endless-reels">Endless reels example</DocsLink>{' '}
+          does.
         </p>
       </DocsSection>
 

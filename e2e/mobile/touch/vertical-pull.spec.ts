@@ -2,14 +2,14 @@ import { expect, test } from '../../support/test';
 import { centreOf, morphSettled, openLightbox, touchDrag } from '../../support/lightbox';
 
 /**
- * Pull to dismiss on a vertical track (the Reels example, `pullToClose="both"`).
+ * Pull to dismiss on a vertical track (the Endless reels example, `pullToClose="both"`).
  *
  * The case jsdom cannot reach: a vertical drag on a vertical track is a native
  * pan the browser wants for itself. The pull has to leave it alone between
  * slides, and claim it — cancelling the pan — only as overscroll past the
  * first slide. Only a real touch stream shows which one won.
  */
-const REELS = '/examples/lightbox/reels';
+const REELS = '/examples/lightbox/endless-reels';
 
 test.describe('pull to dismiss on a vertical track', () => {
   test.beforeEach(async ({ page }) => {
