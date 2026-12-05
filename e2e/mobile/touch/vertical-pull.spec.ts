@@ -26,9 +26,17 @@ test.describe('pull to dismiss on a vertical track', () => {
     await expect.poll(() => slides.evaluate((el) => Math.abs(el.scrollTop - el.clientHeight))).toBeLessThanOrEqual(1);
   };
 
+  // Past half a reel, so scroll snap moves on by distance alone: a shorter
+  // swipe rides on fling velocity, which Chrome measures lower under load.
+  const swipeReel = async (page: import('@playwright/test').Page, direction: 'up' | 'down', dx = 0, steps?: number) => {
+    const box = (await activeItem(page).boundingBox())!;
+    const travel = Math.round(box.height * 0.7) * (direction === 'up' ? -1 : 1);
+    const start = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2 - travel / 2) };
+    await touchDrag(page, start, { x: dx, y: travel }, steps);
+  };
+
   test('swiping up moves to the next reel instead of pulling', async ({ page }) => {
-    const centre = await centreOf(activeItem(page));
-    await touchDrag(page, centre, { x: 0, y: -Math.round(centre.y * 0.9) });
+    await swipeReel(page, 'up');
 
     await expect(page.locator('[data-ramka-slides]')).toHaveAttribute('data-active-index', '1');
     const content = page.locator('[data-ramka-content]');
@@ -40,8 +48,7 @@ test.describe('pull to dismiss on a vertical track', () => {
     await goToSecondReel(page);
     const slides = page.locator('[data-ramka-slides]');
 
-    const centre = await centreOf(activeItem(page));
-    await touchDrag(page, centre, { x: 0, y: Math.round(centre.y * 0.9) });
+    await swipeReel(page, 'down');
 
     await expect(slides).toHaveAttribute('data-active-index', '0');
     await expect(page.locator('[data-ramka-content]')).not.toHaveAttribute('data-pull-dismissing');
@@ -58,8 +65,7 @@ test.describe('pull to dismiss on a vertical track', () => {
   test('a fast diagonal swipe between reels moves on instead of pulling sideways', async ({ page }) => {
     await goToSecondReel(page);
 
-    const centre = await centreOf(activeItem(page));
-    await touchDrag(page, centre, { x: 70, y: -Math.round(centre.y * 0.9) }, 6);
+    await swipeReel(page, 'up', 70, 6);
 
     await expect(page.locator('[data-ramka-slides]')).toHaveAttribute('data-active-index', '2');
     const content = page.locator('[data-ramka-content]');
