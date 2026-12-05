@@ -140,6 +140,7 @@ const LightboxItem = React.forwardRef<HTMLDivElement, LightboxItemProps>(functio
     registerItem,
     registerItemId,
     activeItemElementRef,
+    onActiveItemChange,
     itemMorphElementsRef,
     openingTriggerIndexRef,
     openingTriggerElementRef,
@@ -457,8 +458,9 @@ const LightboxItem = React.forwardRef<HTMLDivElement, LightboxItemProps>(functio
   React.useLayoutEffect(() => {
     if (isActive && internalRef.current) {
       activeItemElementRef.current = internalRef.current;
+      onActiveItemChange();
     }
-  }, [isActive, activeItemElementRef]);
+  }, [isActive, activeItemElementRef, onActiveItemChange]);
 
   React.useEffect(() => {
     return registerItem(index);

@@ -315,6 +315,8 @@ interface LightboxStableContextValue {
   subscribeOpenComplete: (listener: () => void) => () => void;
   openTransitionPendingRef: React.MutableRefObject<boolean>;
   activeItemElementRef: React.MutableRefObject<HTMLElement | null>;
+  /** Called by the newly active item right after it sets `activeItemElementRef`. */
+  onActiveItemChange: () => void;
   itemMorphElementsRef: InitializedRef<WeakMap<HTMLElement, HTMLElement>>;
   /** The connected trigger of the open gallery's item at `index`, if any. */
   triggerAt: (index: number) => LightboxTriggerMatch | null;

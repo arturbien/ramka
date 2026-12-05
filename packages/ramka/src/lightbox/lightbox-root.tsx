@@ -1143,6 +1143,9 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
   );
 
   const morphRef = React.useRef<ViewTransitionMorph | null>(null);
+  const onActiveItemChange = React.useCallback(() => {
+    morphRef.current?.skipOpenIfActiveItemChanged();
+  }, []);
   const morphConfigRef = React.useRef<ViewTransitionMorphConfig>(null!);
   morphConfigRef.current = {
     scrollTriggerIntoView,
@@ -1749,6 +1752,7 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
       subscribeOpenComplete,
       openTransitionPendingRef,
       activeItemElementRef,
+      onActiveItemChange,
       itemMorphElementsRef,
       triggerAt,
       openingTriggerIndexRef,
@@ -1756,6 +1760,7 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
       openingTriggerImageRef,
     }),
     [
+      onActiveItemChange,
       store,
       baseId,
       stableSetOpen,
