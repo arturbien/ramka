@@ -115,6 +115,51 @@ test.describe('open and close morph', () => {
     await expect(trigger).toBeFocused();
   });
 
+  test('still morphs on close after navigating during the open morph', async ({ page }) => {
+    // The key has to land inside the open morph; after it, there is no bug to
+    // hit. Record the phase it lands in so a late key fails here instead of
+    // passing vacuously.
+    const phaseAtKey = page.evaluate(
+      () =>
+        new Promise<string | null>((resolve) => {
+          document.addEventListener(
+            'keydown',
+            () => resolve(document.documentElement.getAttribute('data-ramka-view-transition')),
+            { capture: true, once: true },
+          );
+        }),
+    );
+    // Started before the click: the phase lasts ~380ms, short enough to be
+    // over by the time a wait issued after the click begins polling. Content
+    // takes focus at the reveal, inside the transition; before that the key
+    // goes to the trigger.
+    const opening = page.waitForFunction(
+      () =>
+        document.documentElement.getAttribute('data-ramka-view-transition') === 'opening' &&
+        !!document.querySelector('[data-ramka-content]')?.contains(document.activeElement),
+    );
+    await page.locator('[data-ramka-trigger]').first().click();
+    await opening;
+    await page.keyboard.press('ArrowRight');
+    expect(await phaseAtKey).toBe('opening');
+    await morphSettled(page);
+    await expect(page.locator('[data-ramka-item][data-active]')).toHaveAttribute('data-index', '1');
+
+    // The open morph named the first item. Clearing the item that is active
+    // when it finishes instead leaves that name behind, and the close then
+    // names a second element: Chromium skips a transition with a duplicate
+    // name, so the close would cut instead of morphing.
+    await expect(page.locator('[style*="lightbox-morph"]')).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await page.locator('[data-ramka-content]').waitFor({ state: 'detached' });
+    await morphSettled(page);
+
+    const phases = await morphPhases(page);
+    expect(phases.map((p) => p.phase)).toEqual(['opening', null, 'closing', null]);
+    expect(phaseDuration(phases, 'closing')).toBeGreaterThan(80);
+  });
+
   test('skips the morph under prefers-reduced-motion but still opens', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.reload();

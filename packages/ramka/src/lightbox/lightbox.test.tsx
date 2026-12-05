@@ -3300,6 +3300,64 @@ describe('Lightbox', () => {
       });
     });
 
+    describe('open morph name after navigating mid-morph', () => {
+      let originalRect: PropertyDescriptor | undefined;
+
+      afterEach(() => {
+        if (originalRect) {
+          Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', originalRect);
+        }
+        originalRect = undefined;
+      });
+
+      it('clears the name from the item it was set on, not the item active when the morph ends', async () => {
+        const { resolveFinished } = mockViewTransitionAPI();
+        // A resolvable destination box, so the open takes the morph path.
+        originalRect = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'getBoundingClientRect');
+        Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', {
+          value: () => ({ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} }),
+          writable: true,
+          configurable: true,
+        });
+
+        render(
+          // awaitImageDecode={false} keeps the open path synchronous so the VT
+          // callback (which assigns the item morph name) runs during the click.
+          <LightboxRoot viewTransition awaitImageDecode={false}>
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
+              Open
+            </LightboxTrigger>
+            <LightboxPortal>
+              <LightboxContent data-testid="content" aria-label="mid-morph navigation test">
+                <SlidesHost>
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
+                    {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
+                  </LightboxItem>
+                  <LightboxItem index={1} itemId="1" data-testid="item-1">
+                    {({ imageRef }) => <img ref={imageRef} src="b.jpg" alt="b" />}
+                  </LightboxItem>
+                </SlidesHost>
+              </LightboxContent>
+            </LightboxPortal>
+          </LightboxRoot>,
+        );
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        const firstImg = screen.getByTestId('item-0').querySelector('img')!;
+        expect(firstImg.style.getPropertyValue('view-transition-name')).toBe('lightbox-morph');
+
+        // Navigate while the open morph is still running.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+
+        await act(async () => resolveFinished());
+
+        // A name left on the first item duplicates the one close sets on the
+        // active item, and the browser then skips the close transition.
+        expect(firstImg.style.getPropertyValue('view-transition-name')).toBe('');
+      });
+    });
+
     describe('data-morph-target', () => {
       it('sets data-morph-target on the trigger when morphRef is unset', () => {
         render(
