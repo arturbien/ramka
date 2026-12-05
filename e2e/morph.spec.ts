@@ -115,16 +115,20 @@ test.describe('open and close morph', () => {
     await expect(trigger).toBeFocused();
   });
 
-  test('still morphs on close after navigating during the open morph', async ({ page }) => {
+  test('skips the open morph and still morphs on close after navigating during it', async ({ page }) => {
     // The key has to land inside the open morph; after it, there is no bug to
     // hit. Record the phase it lands in so a late key fails here instead of
     // passing vacuously.
-    const phaseAtKey = page.evaluate(
+    const keyEvent = page.evaluate(
       () =>
-        new Promise<string | null>((resolve) => {
+        new Promise<{ phase: string | null; at: number }>((resolve) => {
           document.addEventListener(
             'keydown',
-            () => resolve(document.documentElement.getAttribute('data-ramka-view-transition')),
+            () =>
+              resolve({
+                phase: document.documentElement.getAttribute('data-ramka-view-transition'),
+                at: performance.now(),
+              }),
             { capture: true, once: true },
           );
         }),
@@ -141,9 +145,16 @@ test.describe('open and close morph', () => {
     await page.locator('[data-ramka-trigger]').first().click();
     await opening;
     await page.keyboard.press('ArrowRight');
-    expect(await phaseAtKey).toBe('opening');
+    const key = await keyEvent;
+    expect(key.phase).toBe('opening');
     await morphSettled(page);
     await expect(page.locator('[data-ramka-item][data-active]')).toHaveAttribute('data-index', '1');
+
+    // The open morph flies the first item's snapshot; navigating skips it so
+    // it doesn't land on top of the newly active item. Left running it would
+    // end ~300ms after the key.
+    const openEnd = (await morphPhases(page)).find((p, i) => i > 0 && p.phase === null)!;
+    expect(openEnd.at - key.at).toBeLessThan(120);
 
     // The open morph named the first item. Clearing the item that is active
     // when it finishes instead leaves that name behind, and the close then
@@ -157,6 +168,44 @@ test.describe('open and close morph', () => {
 
     const phases = await morphPhases(page);
     expect(phases.map((p) => p.phase)).toEqual(['opening', null, 'closing', null]);
+    expect(phaseDuration(phases, 'closing')).toBeGreaterThan(80);
+  });
+
+  test('still morphs on close when Escape follows an arrow key during the open morph', async ({ page }) => {
+    // Both keys have to land inside the window the open morph would run for.
+    // The arrow key skips the morph, so the Escape is checked against that
+    // window rather than the phase, to fail here instead of passing vacuously.
+    const escapeAt = page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          document.addEventListener(
+            'keydown',
+            (event) => {
+              if (event.key === 'Escape') resolve(performance.now());
+            },
+            { capture: true },
+          );
+        }),
+    );
+    const opening = page.waitForFunction(
+      () =>
+        document.documentElement.getAttribute('data-ramka-view-transition') === 'opening' &&
+        !!document.querySelector('[data-ramka-content]')?.contains(document.activeElement),
+    );
+    await page.locator('[data-ramka-trigger]').first().click();
+    await opening;
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+
+    await page.locator('[data-ramka-content]').waitFor({ state: 'detached' });
+    await morphSettled(page);
+
+    // The open named the first item and the close names the second: with two
+    // `lightbox-morph` elements the browser skips the close transition.
+    const phases = await morphPhases(page);
+    expect(phases[0]!.phase).toBe('opening');
+    expect((await escapeAt) - phases[0]!.at).toBeLessThan(380);
+    expect(phases.slice(-2).map((p) => p.phase)).toEqual(['closing', null]);
     expect(phaseDuration(phases, 'closing')).toBeGreaterThan(80);
   });
 
