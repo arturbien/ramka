@@ -559,13 +559,13 @@ function applyFirefoxFullBleedCaptureInset(morphTarget: HTMLElement): CaptureIns
 let morphStateOwner = 0;
 
 /**
- * Elements carrying the morph name, each with the {@link morphStateOwner}
- * token of the morph that named it. A superseded morph's finalizer runs late
- * and may not clear its names before the next morph names its own; a
- * duplicate `view-transition-name` makes the browser skip the transition, so
- * naming an element drops every name an older morph left behind.
+ * The element carrying the morph name and the {@link morphStateOwner} token of
+ * the morph that named it. A superseded morph's finalizer runs late and may
+ * not clear its name before the next morph names its own; a duplicate
+ * `view-transition-name` makes the browser skip the transition, so naming an
+ * element drops the previous name.
  */
-const morphNameOwners = new Map<HTMLElement, number>();
+let namedMorphElement: { el: HTMLElement; owner: number } | null = null;
 
 /**
  * Applies the document-level state that drives the morph CSS: the phase
@@ -632,14 +632,11 @@ function setMorphName(el: HTMLElement, owner: number) {
   // A skipped transition still runs its update callback, after the newer
   // morph has named its own targets.
   if (owner !== morphStateOwner) return;
-  for (const [named, namedOwner] of morphNameOwners) {
-    if (named !== el && namedOwner !== owner) {
-      named.style.removeProperty('view-transition-name');
-      morphNameOwners.delete(named);
-    }
+  if (namedMorphElement && namedMorphElement.el !== el) {
+    namedMorphElement.el.style.removeProperty('view-transition-name');
   }
   el.style.setProperty('view-transition-name', VIEW_TRANSITION_NAME, 'important');
-  morphNameOwners.set(el, owner);
+  namedMorphElement = { el, owner };
 }
 
 /**
@@ -647,9 +644,9 @@ function setMorphName(el: HTMLElement, owner: number) {
  * the same element since.
  */
 function clearMorphName(el: HTMLElement, owner: number) {
-  if (morphNameOwners.get(el) !== owner) return;
+  if (namedMorphElement?.el !== el || namedMorphElement.owner !== owner) return;
   el.style.removeProperty('view-transition-name');
-  morphNameOwners.delete(el);
+  namedMorphElement = null;
 }
 
 /**
@@ -759,8 +756,9 @@ interface ViewTransitionMorph {
   open: () => void;
   close: () => void;
   /**
-   * Skips a running open morph once the active item is no longer the one it
-   * revealed: its snapshots would otherwise fly over the newly active item.
+   * Skips a running open morph whose named target is no longer the active
+   * item's destination: its snapshots would otherwise fly over the newly
+   * active item. A shared Stage destination keeps running.
    */
   skipOpenIfActiveItemChanged: () => void;
 }
@@ -1043,7 +1041,9 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       // Exception: Firefox full-bleed capture inset (below) must measure + write
       // before the new snapshot is taken.
       const itemEl = activeItemElementRef.current;
-      if (canMorph) {
+      // A close that superseded this open has already named and inset its own
+      // target; the Firefox inset below would undo the close's.
+      if (canMorph && morphStateOwner === morphStateToken) {
         const itemTarget = findDestinationMorphTarget(
           itemEl,
           itemMorphElementsRef.current,
@@ -1065,8 +1065,8 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       // correctFragmentedEndpoint in vt-composited-morph.ts).
       maybeUpgradeToCompositedMorph(transition, { from: fromRadius, to: toRadius }, triggerTarget);
     }
-    const thisOpen = canMorph ? { transition, namedTarget: () => namedItemTarget } : null;
-    if (thisOpen) runningOpen = thisOpen;
+    const thisOpen = { transition, namedTarget: () => namedItemTarget };
+    runningOpen = thisOpen;
 
     transition.finished.finally(() => {
       if (runningOpen === thisOpen) runningOpen = null;

@@ -3377,7 +3377,10 @@ describe('Lightbox', () => {
       afterEach(() => {
         if (originalRect) {
           Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', originalRect);
+        } else {
+          delete (HTMLImageElement.prototype as unknown as Record<string, unknown>).getBoundingClientRect;
         }
+        delete (HTMLDivElement.prototype as unknown as Record<string, unknown>).getBoundingClientRect;
         if (originalOffsetWidth) {
           Object.defineProperty(HTMLElement.prototype, 'offsetWidth', originalOffsetWidth);
         }
@@ -3567,29 +3570,26 @@ describe('Lightbox', () => {
       });
 
       it('keeps a Stage morph running when the active item changes during it', async () => {
+        // The Stage frame is a div, so give divs a resolvable box too.
         Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', {
-          value: () => ({ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} }),
+          value: HTMLImageElement.prototype.getBoundingClientRect,
           writable: true,
           configurable: true,
         });
-        try {
-          const vt = mockSteppedViewTransitions();
-          render(<TwoItemLightbox stageMorph />);
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox stageMorph />);
 
-          fireEvent.click(screen.getByTestId('trigger-0'));
-          vt.update(0);
-          expect(morphNamedElements()).toEqual([screen.getByTestId('stage-frame')]);
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(morphNamedElements()).toEqual([screen.getByTestId('stage-frame')]);
 
-          // The Stage frame stays put and its live snapshot shows the new item.
-          fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
-          expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
-          expect(vt.transitions[0]!.skipped).toBe(false);
+        // The Stage frame stays put and its live snapshot shows the new item.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        expect(vt.transitions[0]!.skipped).toBe(false);
 
-          await vt.finish(0);
-          expect(morphNamedElements()).toEqual([]);
-        } finally {
-          delete (HTMLDivElement.prototype as unknown as Record<string, unknown>).getBoundingClientRect;
-        }
+        await vt.finish(0);
+        expect(morphNamedElements()).toEqual([]);
       });
 
       it('keeps the open morph when the active item changes before its snapshots are taken', async () => {
@@ -3707,6 +3707,34 @@ describe('Lightbox', () => {
         // parked slide keeps the extra padding into the next open.
         expect(inset.style.paddingLeft).toBe('');
         expect(inset.style.paddingTop).toBe('');
+      });
+
+      it('keeps the Firefox capture inset of a close that supersedes the open before its update callback', async () => {
+        Object.defineProperty(navigator, 'userAgent', {
+          configurable: true,
+          value: 'Mozilla/5.0 (Macintosh; rv:153.0) Gecko/20100101 Firefox/153.0',
+        });
+        originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+        originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+        Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 800 });
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 600 });
+        Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
+        Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 600 });
+
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        expect(vt.transitions).toHaveLength(2);
+        const inset = itemImage(0).closest<HTMLElement>('[data-ramka-slide]') ?? itemImage(0);
+        const closeInset = inset.style.paddingLeft;
+        expect(closeInset).not.toBe('');
+
+        // The skipped open's callback still runs before the close's capture.
+        vt.update(0);
+        await flushMicrotasks();
+        expect(inset.style.paddingLeft).toBe(closeInset);
       });
     });
 
