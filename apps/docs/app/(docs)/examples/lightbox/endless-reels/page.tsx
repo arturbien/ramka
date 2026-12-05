@@ -488,6 +488,12 @@ export default function EndlessReelsPage() {
                 <ChevronDown aria-hidden className="h-7 w-7" strokeWidth={2.25} />
               </Lightbox.Next>
             </div>
+
+            {/* iOS 26 Safari tints its status bar and address bar from the background-color
+                of a fixed element at the edge, and ignores a full-screen overlay for the top.
+                The mask hides these strips without hiding their color from Safari. */}
+            <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-50 h-3 bg-black [mask-image:linear-gradient(transparent,transparent)]" />
+            <div aria-hidden className="pointer-events-none fixed inset-x-0 bottom-0 z-50 h-3 bg-black [mask-image:linear-gradient(transparent,transparent)]" />
           </Lightbox.Content>
         </Lightbox.Portal>
       </Lightbox.Root>
