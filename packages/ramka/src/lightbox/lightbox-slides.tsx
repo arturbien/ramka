@@ -845,7 +845,11 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
                       flexDirection: 'column',
                       overflowX: 'hidden',
                       overflowY: 'auto',
-                      overscrollBehaviorY: 'contain',
+                      // Both axes: Firefox takes a wheel's overscroll behavior
+                      // from the scroller it latched to even on the axis that
+                      // scroller can't move, so `auto` on X turns a sideways
+                      // trackpad pull into the browser's back/forward swipe.
+                      overscrollBehavior: 'contain',
                       // Native pan only along the track: a sideways drag is
                       // pull-to-dismiss, and `pan-x` would let the browser
                       // claim it and cancel the pointer stream.
