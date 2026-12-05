@@ -190,14 +190,12 @@ function ReelVideo({
 
   return (
     // Same box Media computes for itself, so the caption lines up with the video.
-    <div
-      className="relative overflow-hidden"
-      style={{ width: `min(100cqw, calc(100cqh * ${FRAME_WIDTH / FRAME_HEIGHT}))` }}
-    >
+    // On portrait phones both fill the screen and the video crops to cover it.
+    <div className="relative w-[min(100cqw,calc(100cqh*9/16))] overflow-hidden max-md:portrait:h-full max-md:portrait:w-full">
       <Lightbox.Media
         width={FRAME_WIDTH}
         height={FRAME_HEIGHT}
-        className="bg-black bg-cover bg-center"
+        className="bg-black bg-cover bg-center max-md:portrait:aspect-auto! max-md:portrait:h-full! max-md:portrait:w-full!"
         style={{ backgroundImage: `url(${poster})` }}
       >
         <video
@@ -419,7 +417,7 @@ export default function EndlessReelsPage() {
             {/* One frame for every reel: the morph lands on it, and the controls
                 inside it travel with the morph, so nothing on the page needs to
                 paint above the flying snapshot. */}
-            <Lightbox.Stage className="aspect-[9/16] h-full min-w-0 max-w-full md:h-[calc(100%-2rem)] md:max-w-[calc(100%-8rem)]">
+            <Lightbox.Stage className="aspect-[9/16] h-full min-w-0 max-w-full max-md:portrait:aspect-auto max-md:portrait:w-full md:h-[calc(100%-2rem)] md:max-w-[calc(100%-8rem)]">
               {({ morphRef }) => (
                 <div ref={morphRef} className="relative h-full w-full overflow-hidden md:rounded-xl">
                   <Lightbox.VirtualSlides
