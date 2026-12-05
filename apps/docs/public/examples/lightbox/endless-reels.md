@@ -131,15 +131,15 @@ function useReelFeed() {
 
 function ReelVideo({
   reel,
-  ready,
+  open,
   active,
   paused,
   muted,
   onTogglePause,
 }: {
   reel: Reel;
-  /** The open morph has finished. */
-  ready: boolean;
+  /** The viewer is open or opening; false as soon as it starts closing. */
+  open: boolean;
   active: boolean;
   paused: boolean;
   muted: boolean;
@@ -161,11 +161,21 @@ function ReelVideo({
       { threshold: [0, PLAY_RATIO] },
     );
     observer.observe(video);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      // iOS keeps a removed video's player (and its decoder) alive until GC, so
+      // the next open's video stalls until those free up. Skipped when the
+      // element stays mounted, as in Strict Mode's effect replay.
+      queueMicrotask(() => {
+        if (video.isConnected) return;
+        video.removeAttribute('src');
+        video.load();
+      });
+    };
   }, []);
 
   const [scrubbing, setScrubbing] = React.useState(false);
-  const playing = ready && onScreen && !paused && !scrubbing;
+  const playing = open && onScreen && !paused && !scrubbing;
   React.useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -436,7 +446,6 @@ export default function EndlessReelsPage() {
   // there's no `onValueChange` until the viewer moves.
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [open, setOpen] = React.useState(false);
-  const [ready, setReady] = React.useState(false);
   const [muted, setMuted] = React.useState(true);
   const [pausedId, setPausedId] = React.useState<string | null>(null);
   const togglePause = (id: string) => setPausedId((current) => (current === id ? null : id));
@@ -529,11 +538,8 @@ export default function EndlessReelsPage() {
         }}
         onOpenChange={(nextOpen) => {
           setOpen(nextOpen);
-          if (nextOpen) return;
-          setReady(false);
-          setPausedId(null);
+          if (!nextOpen) setPausedId(null);
         }}
-        onOpenChangeComplete={(open) => setReady(open)}
       >
         <div className="max-w-xl py-5">
           <ReelGrid reels={reels} open={open} virtualizerRef={virtualizerRef} columnsRef={columnsRef} />
@@ -582,7 +588,7 @@ export default function EndlessReelsPage() {
                           >
                             <ReelVideo
                               reel={reel}
-                              ready={ready}
+                              open={open}
                               active={index === activeIndex}
                               paused={pausedId === itemId}
                               muted={muted}
