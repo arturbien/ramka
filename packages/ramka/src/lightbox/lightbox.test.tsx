@@ -3476,13 +3476,25 @@ describe('Lightbox', () => {
 
       function TwoItemLightbox({
         keepMounted = false,
+        stageMorph = false,
         open,
         onOpenChange,
       }: {
         keepMounted?: boolean;
+        stageMorph?: boolean;
         open?: boolean;
         onOpenChange?: (open: boolean) => void;
       }) {
+        const slides = (
+          <SlidesHost>
+            <LightboxItem index={0} itemId="0" data-testid="item-0">
+              {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
+            </LightboxItem>
+            <LightboxItem index={1} itemId="1" data-testid="item-1">
+              {({ imageRef }) => <img ref={imageRef} src="b.jpg" alt="b" />}
+            </LightboxItem>
+          </SlidesHost>
+        );
         return (
           // awaitImageDecode={false} keeps the open path synchronous so the
           // morph starts during the click.
@@ -3495,14 +3507,17 @@ describe('Lightbox', () => {
             </LightboxTrigger>
             <LightboxPortal keepMounted={keepMounted}>
               <LightboxContent data-testid="content" aria-label="interrupted open morph test">
-                <SlidesHost>
-                  <LightboxItem index={0} itemId="0" data-testid="item-0">
-                    {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
-                  </LightboxItem>
-                  <LightboxItem index={1} itemId="1" data-testid="item-1">
-                    {({ imageRef }) => <img ref={imageRef} src="b.jpg" alt="b" />}
-                  </LightboxItem>
-                </SlidesHost>
+                {stageMorph ? (
+                  <LightboxStage>
+                    {({ morphRef }) => (
+                      <div ref={morphRef} data-testid="stage-frame">
+                        {slides}
+                      </div>
+                    )}
+                  </LightboxStage>
+                ) : (
+                  slides
+                )}
               </LightboxContent>
             </LightboxPortal>
           </LightboxRoot>
@@ -3549,6 +3564,32 @@ describe('Lightbox', () => {
         expect(morphNamedElements()).toEqual([]);
         expect(document.documentElement).not.toHaveAttribute('data-ramka-view-transition');
         expect(screen.getByTestId('content')).toHaveAttribute('data-open');
+      });
+
+      it('keeps a Stage morph running when the active item changes during it', async () => {
+        Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', {
+          value: () => ({ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} }),
+          writable: true,
+          configurable: true,
+        });
+        try {
+          const vt = mockSteppedViewTransitions();
+          render(<TwoItemLightbox stageMorph />);
+
+          fireEvent.click(screen.getByTestId('trigger-0'));
+          vt.update(0);
+          expect(morphNamedElements()).toEqual([screen.getByTestId('stage-frame')]);
+
+          // The Stage frame stays put and its live snapshot shows the new item.
+          fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+          expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+          expect(vt.transitions[0]!.skipped).toBe(false);
+
+          await vt.finish(0);
+          expect(morphNamedElements()).toEqual([]);
+        } finally {
+          delete (HTMLDivElement.prototype as unknown as Record<string, unknown>).getBoundingClientRect;
+        }
       });
 
       it('keeps the open morph when the active item changes before its snapshots are taken', async () => {

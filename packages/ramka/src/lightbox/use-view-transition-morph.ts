@@ -778,13 +778,22 @@ interface ViewTransitionMorph {
  * Not a hook — Root lazy-loads this module and constructs one instance.
  */
 function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): ViewTransitionMorph {
-  let runningOpen: { transition: StartedViewTransition; revealedItem: () => HTMLElement | null } | null = null;
+  let runningOpen: { transition: StartedViewTransition; namedTarget: () => HTMLElement | null } | null = null;
 
   const skipOpenIfActiveItemChanged = () => {
     if (!runningOpen) return;
-    const revealedItem = runningOpen.revealedItem();
-    // Not revealed yet: the update callback names whichever item is active.
-    if (!revealedItem || revealedItem === getConfig().activeItemElementRef.current) return;
+    const namedTarget = runningOpen.namedTarget();
+    // Not named yet: the update callback names whichever item is active.
+    if (!namedTarget) return;
+    const cfg = getConfig();
+    const destination = findDestinationMorphTarget(
+      cfg.activeItemElementRef.current,
+      cfg.itemMorphElementsRef.current,
+      cfg.destinationMorphElementRef.current,
+    );
+    // A shared destination (a Stage `morphRef`) stays put and its live snapshot
+    // shows the new item, so only a morph flying the old item is skipped.
+    if (destination === namedTarget) return;
     runningOpen.transition.skipTransition?.();
   };
 
@@ -1019,7 +1028,6 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     // Kept so `finished` clears this element, not whichever item is active by
     // then (an arrow key during the morph moves it).
     let namedItemTarget: HTMLElement | null = null;
-    let revealedItemEl: HTMLElement | null = null;
 
     const transition = startViewTransition(() => {
       if (canMorph) {
@@ -1035,7 +1043,6 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       // Exception: Firefox full-bleed capture inset (below) must measure + write
       // before the new snapshot is taken.
       const itemEl = activeItemElementRef.current;
-      revealedItemEl = itemEl;
       if (canMorph) {
         const itemTarget = findDestinationMorphTarget(
           itemEl,
@@ -1058,7 +1065,7 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       // correctFragmentedEndpoint in vt-composited-morph.ts).
       maybeUpgradeToCompositedMorph(transition, { from: fromRadius, to: toRadius }, triggerTarget);
     }
-    const thisOpen = canMorph ? { transition, revealedItem: () => revealedItemEl } : null;
+    const thisOpen = canMorph ? { transition, namedTarget: () => namedItemTarget } : null;
     if (thisOpen) runningOpen = thisOpen;
 
     transition.finished.finally(() => {
