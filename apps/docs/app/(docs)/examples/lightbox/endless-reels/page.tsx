@@ -136,7 +136,8 @@ function ReelVideo({
     return () => observer.disconnect();
   }, []);
 
-  const playing = ready && onScreen && !paused;
+  const [scrubbing, setScrubbing] = React.useState(false);
+  const playing = ready && onScreen && !paused && !scrubbing;
   React.useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -144,6 +145,48 @@ function ReelVideo({
     if (playing) video.play().catch(() => {});
     else video.pause();
   }, [playing, muted]);
+
+  // Written to the DOM each frame rather than through state: `timeupdate`
+  // fires only a few times a second, and a re-render per frame is wasted work.
+  const sliderRef = React.useRef<HTMLDivElement>(null);
+  const progressRef = React.useRef<HTMLDivElement>(null);
+  const syncProgress = React.useCallback(() => {
+    const video = videoRef.current;
+    const ratio = video?.duration ? video.currentTime / video.duration : 0;
+    progressRef.current?.style.setProperty('transform', `scaleX(${ratio})`);
+    sliderRef.current?.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+  }, []);
+  React.useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    let frame = 0;
+    const tick = () => {
+      syncProgress();
+      frame = requestAnimationFrame(tick);
+    };
+    if (playing) tick();
+    else syncProgress();
+    video.addEventListener('timeupdate', syncProgress);
+    video.addEventListener('seeked', syncProgress);
+    return () => {
+      cancelAnimationFrame(frame);
+      video.removeEventListener('timeupdate', syncProgress);
+      video.removeEventListener('seeked', syncProgress);
+    };
+  }, [playing, syncProgress]);
+
+  const seekTo = (seconds: number) => {
+    const video = videoRef.current;
+    if (!video?.duration) return;
+    video.currentTime = Math.min(Math.max(seconds, 0), video.duration);
+    syncProgress();
+  };
+  const seekToPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const video = videoRef.current;
+    if (!video?.duration) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    seekTo(((event.clientX - rect.left) / rect.width) * video.duration);
+  };
 
   return (
     // Same box Media computes for itself, so the caption lines up with the video.
@@ -184,6 +227,43 @@ function ReelVideo({
       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-16 text-white">
         <div className="text-sm font-semibold">{reel.clip.author}</div>
         <div className="text-sm text-white/80">{reel.clip.caption}</div>
+      </div>
+      {/* A finger-sized hit area around the thin bar. `role="slider"` also
+          keeps Ramka's sideways pull-to-close from claiming the drag, and
+          `touch-none` keeps the browser from scrolling the reels. */}
+      <div
+        ref={sliderRef}
+        role="slider"
+        tabIndex={0}
+        aria-label="Seek"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={0}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setScrubbing(true);
+          seekToPointer(event);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) seekToPointer(event);
+        }}
+        onPointerUp={() => setScrubbing(false)}
+        onPointerCancel={() => setScrubbing(false)}
+        onKeyDown={(event) => {
+          const video = videoRef.current;
+          if (!video) return;
+          const step = { ArrowLeft: -5, ArrowRight: 5 }[event.key];
+          if (step === undefined) return;
+          event.preventDefault();
+          seekTo(video.currentTime + step);
+        }}
+        className="group absolute inset-x-0 bottom-[env(safe-area-inset-bottom,0px)] flex h-8 cursor-pointer touch-none items-end outline-none focus-visible:bg-white/10"
+      >
+        <div
+          className={`w-full bg-white/30 transition-[height] duration-150 group-hover:h-1 ${scrubbing ? 'h-1' : 'h-0.5'}`}
+        >
+          <div ref={progressRef} className="h-full origin-left bg-white" style={{ transform: 'scaleX(0)' }} />
+        </div>
       </div>
     </div>
   );
