@@ -419,7 +419,7 @@ export default function EndlessReelsPage() {
             {/* One frame for every reel: the morph lands on it, and the controls
                 inside it travel with the morph, so nothing on the page needs to
                 paint above the flying snapshot. */}
-            <Lightbox.Stage className="h-full w-full min-w-0 md:h-[calc(100%-2rem)] md:w-auto md:max-w-[calc(100%-8rem)] md:aspect-[9/16]">
+            <Lightbox.Stage className="aspect-[9/16] h-full min-w-0 max-w-full md:h-[calc(100%-2rem)] md:max-w-[calc(100%-8rem)]">
               {({ morphRef }) => (
                 <div ref={morphRef} className="relative h-full w-full overflow-hidden md:rounded-xl">
                   <Lightbox.VirtualSlides
