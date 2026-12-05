@@ -150,10 +150,12 @@ function ReelVideo({
   // fires only a few times a second, and a re-render per frame is wasted work.
   const sliderRef = React.useRef<HTMLDivElement>(null);
   const progressRef = React.useRef<HTMLDivElement>(null);
+  const thumbRef = React.useRef<HTMLDivElement>(null);
   const syncProgress = React.useCallback(() => {
     const video = videoRef.current;
     const ratio = video?.duration ? video.currentTime / video.duration : 0;
     progressRef.current?.style.setProperty('transform', `scaleX(${ratio})`);
+    thumbRef.current?.style.setProperty('transform', `translateX(${ratio * 100}%)`);
     sliderRef.current?.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
   }, []);
   React.useEffect(() => {
@@ -255,12 +257,22 @@ function ReelVideo({
           event.preventDefault();
           seekTo(video.currentTime + step);
         }}
-        className="group absolute inset-x-0 bottom-[env(safe-area-inset-bottom,0px)] flex h-8 cursor-pointer touch-none items-end outline-none focus-visible:bg-white/10"
+        className="group absolute inset-x-0 bottom-0 flex h-8 cursor-pointer touch-none items-end outline-none focus-visible:bg-white/10"
       >
+        {/* While interacting the track thickens and lifts just enough to keep the thumb whole. */}
         <div
-          className={`w-full bg-white/30 transition-[height] duration-150 group-hover:h-1 ${scrubbing ? 'h-1' : 'h-0.5'}`}
+          className={`relative w-full bg-white/30 transition-[height,margin] duration-150 ${
+            scrubbing ? 'mb-[3px] h-1.5' : 'h-0.5 group-hover:mb-[3px] group-hover:h-1.5'
+          }`}
         >
           <div ref={progressRef} className="h-full origin-left bg-white" style={{ transform: 'scaleX(0)' }} />
+          <div ref={thumbRef} className="pointer-events-none absolute inset-0" style={{ transform: 'translateX(0%)' }}>
+            <div
+              className={`absolute left-0 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-sm transition-[scale] duration-150 ${
+                scrubbing ? 'scale-100' : 'scale-0 group-hover:scale-100 group-focus-visible:scale-100'
+              }`}
+            />
+          </div>
         </div>
       </div>
     </div>
