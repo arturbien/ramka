@@ -920,6 +920,15 @@ describe('Lightbox', () => {
       expect(screen.getByTestId('item-2')).toHaveAttribute('aria-hidden', 'false');
     });
 
+    it('PageDown and PageUp step one item in index order', () => {
+      render(<TestLightbox defaultOpen defaultValue="0" />);
+      const content = screen.getByTestId('content');
+      fireEvent.keyDown(content, { key: 'PageDown' });
+      expect(screen.getByTestId('item-1')).toHaveAttribute('aria-hidden', 'false');
+      fireEvent.keyDown(content, { key: 'PageUp' });
+      expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
+    });
+
     it('arrow keys respect loop boundaries', () => {
       render(<TestLightbox defaultOpen defaultValue="0" loop={false} />);
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowLeft' });
@@ -4622,6 +4631,16 @@ describe('Lightbox', () => {
         const text = screen.getByTestId('panel-text');
         fireTouch(text, 'touchstart', 10, 100);
         expect(fireTouch(text, 'touchmove', 10, 130)).toBe(true);
+      });
+
+      it('allows a vertical drag at the boundary of a scroller that contains its overscroll', () => {
+        renderChromeLightbox();
+        const panel = screen.getByTestId('panel');
+        makePanelScrollable(panel, 0);
+        panel.style.overscrollBehaviorY = 'contain';
+        const text = screen.getByTestId('panel-text');
+        fireTouch(text, 'touchstart', 10, 100);
+        expect(fireTouch(text, 'touchmove', 10, 130)).toBe(false);
       });
 
       it('ignores multi-finger gestures (pinch guard owns them)', () => {

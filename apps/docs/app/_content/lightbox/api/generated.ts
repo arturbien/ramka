@@ -78,6 +78,12 @@ export const generatedProps: Record<string, PropRow[]> = {
       description: "Reading direction. `'rtl'` mirrors slide navigation, thumbnail-strip travel, and the horizontal arrow keys (so `ArrowLeft` advances).\n\nSetting this is enough on its own: the direction is written to the `Lightbox.Portal` host as a `dir` attribute, so CSS follows it across the portal boundary even though the host mounts on `document.body`. That also makes it the way to run one RTL lightbox inside an otherwise-LTR page.\n\nPass it whenever the surrounding UI is RTL, including in an app that is already RTL end to end (`dir=\"rtl\"` on `<html>`) — behavior falls back to `'ltr'` without it, and navigation would run against the layout. Omitting it writes no attribute at all, so such an app still *lays out* RTL by inheritance; in development that disagreement logs a warning.",
     },
     {
+      name: "orientation",
+      type: "LightboxOrientation",
+      default: "'horizontal'",
+      description: "The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top to bottom (a Reels / Shorts style feed): swipes, the wheel and the Up / Down arrows move between slides, and the thumbnail strip follows the vertical scroll. Reading direction doesn't mirror a vertical track.\n\nPull-to-dismiss along the same axis only starts at the first or last slide, so a swipe is never mistaken for a pull; see `Lightbox.Content` `pullToClose`.",
+    },
+    {
       name: "viewTransition",
       type: "boolean | LightboxViewTransitionPreset",
       default: "true",
@@ -177,9 +183,9 @@ export const generatedProps: Record<string, PropRow[]> = {
     },
     {
       name: "pullToClose",
-      type: "boolean",
+      type: "LightboxPullToClose",
       default: "true",
-      description: "Enable pull-to-close on touch and trackpad wheel. Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.",
+      description: "Enable pull-to-close on touch and trackpad wheel, along the given axes (`true` is `'vertical'`). Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Along a `Lightbox.Slides` track a pull only starts as an overscroll past the first or last slide (never on `loop`; on a trackpad, only from a new swipe started at the edge), so swiping between slides never closes; across the track it starts anywhere. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.",
     },
   ],
   "api-stage": [
@@ -632,6 +638,10 @@ export const generatedAttributes: Record<string, AttrRow[]> = {
       name: "data-zoomed",
       description: "Present when content zoom is greater than 1× (held through zoom-out animation).",
     },
+    {
+      name: "data-orientation",
+      description: "`horizontal` or `vertical`, from Root `orientation`. For styling chrome (Prev/Next, counters) along the track.",
+    },
   ],
   "api-stage": [
     {
@@ -722,11 +732,11 @@ export const generatedAttributes: Record<string, AttrRow[]> = {
     },
     {
       name: "data-orientation",
-      description: "Always `horizontal`.",
+      description: "`horizontal` or `vertical`, from Root `orientation`.",
     },
     {
       name: "data-ssr-shift",
-      description: "Present while the `ssrSlideShift` transform stand-in is applied: from the server render of an open lightbox until the mount layout effect swaps the real scroll offset in (same commit — the swap never paints). While set, every slide is translated so the active one occupies the scrollport at scroll offset 0, and the scrollport's `overflow-x` is frozen so a pre-hydration swipe can't reveal the empty positions the translated slides vacated.",
+      description: "Present while the `ssrSlideShift` transform stand-in is applied: from the server render of an open lightbox until the mount layout effect swaps the real scroll offset in (same commit — the swap never paints). While set, every slide is translated so the active one occupies the scrollport at scroll offset 0, and the scrollport's overflow is frozen so a pre-hydration swipe can't reveal the empty positions the translated slides vacated.",
     },
   ],
   "api-virtual-slides": [
@@ -744,7 +754,7 @@ export const generatedAttributes: Record<string, AttrRow[]> = {
     },
     {
       name: "data-orientation",
-      description: "Always `horizontal`.",
+      description: "`horizontal` or `vertical`, from Root `orientation`.",
     },
   ],
   "api-slide": [

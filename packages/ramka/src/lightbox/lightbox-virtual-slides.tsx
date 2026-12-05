@@ -3,7 +3,7 @@
 import * as React from 'react';
 
 import { useLightboxContext } from './lightbox-context';
-import type { TextDirection } from './lightbox-direction';
+import { trackClientSize, type TrackFlow } from './lightbox-direction';
 import {
   measureSlidesGeometry,
   slidesGeometryIsUniform,
@@ -30,7 +30,8 @@ import { LightboxSlidesEngine, type LightboxSlidesProps } from './lightbox-slide
  * rest, landing on a slide the window then mounts.
  *
  * Requires `itemIds` on `Lightbox.Root`: the full gallery in viewer order.
- * Slides must be uniform and scrollport-wide (`flex: 0 0 100%`).
+ * Slides must be uniform and fill the scrollport along the track
+ * (`flex: 0 0 100%`).
  */
 
 interface LightboxVirtualSlidesProps extends Omit<LightboxSlidesProps, 'children' | 'ssrSlideShift' | 'preload'> {
@@ -57,17 +58,18 @@ interface LightboxVirtualSlidesProps extends Omit<LightboxSlidesProps, 'children
 const GAP_VAR = '--ramka-virtual-slides-gap';
 
 // Firefox lays out at most ~8.9M px; past this the last slides can't be reached.
-const MAX_TRACK_WIDTH = 8_000_000;
+const MAX_TRACK_SIZE = 8_000_000;
 
-function readTrackGap(viewport: HTMLElement): string {
-  const gap = getComputedStyle(viewport).columnGap;
+function readTrackGap(viewport: HTMLElement, flow: TrackFlow): string {
+  const style = getComputedStyle(viewport);
+  const gap = flow === 'ttb' ? style.rowGap : style.columnGap;
   return gap === 'normal' || gap === '' ? '0px' : gap;
 }
 
 const LightboxVirtualSlides = React.forwardRef<HTMLDivElement, LightboxVirtualSlidesProps>(
   function LightboxVirtualSlides(props, forwardedRef) {
     const { overscan = 2, preload = 1, children, ...slidesProps } = props;
-    const { activeIndex, itemIds, registerVirtualSlides } = useLightboxContext();
+    const { activeIndex, itemIds, registerVirtualSlides, orientation } = useLightboxContext();
     const count = itemIds?.length ?? 0;
 
     const warnedRef = React.useRef(false);
@@ -87,11 +89,11 @@ const LightboxVirtualSlides = React.forwardRef<HTMLDivElement, LightboxVirtualSl
     startRef.current = start;
 
     const measureGeometry = React.useCallback(
-      (viewport: HTMLElement, dir: TextDirection): SlidesGeometry => {
-        viewport.style.setProperty(GAP_VAR, readTrackGap(viewport));
-        const measured = measureSlidesGeometry(viewport, dir);
+      (viewport: HTMLElement, flow: TrackFlow): SlidesGeometry => {
+        viewport.style.setProperty(GAP_VAR, readTrackGap(viewport, flow));
+        const measured = measureSlidesGeometry(viewport, flow);
         if (measured.count === 0 || count === 0) {
-          return { offsets: [], base: 0, step: viewport.clientWidth || 1, count: 0 };
+          return { offsets: [], base: 0, step: trackClientSize(viewport, flow) || 1, count: 0 };
         }
         const { step } = measured;
         const base = measured.offsets[0]! - startRef.current * step;
@@ -99,14 +101,14 @@ const LightboxVirtualSlides = React.forwardRef<HTMLDivElement, LightboxVirtualSl
           if (!slidesGeometryIsUniform(measured)) {
             warnedRef.current = true;
             console.warn(
-              '[ramka] Lightbox.VirtualSlides needs uniform, scrollport-wide slides (`flex: 0 0 100%`). ' +
-                'The mounted slides measured different widths, so positions of the others will be wrong.',
+              '[ramka] Lightbox.VirtualSlides needs uniform slides that fill the scrollport (`flex: 0 0 100%`). ' +
+                'The mounted slides measured different sizes, so positions of the others will be wrong.',
             );
-          } else if (count * step > MAX_TRACK_WIDTH) {
+          } else if (count * step > MAX_TRACK_SIZE) {
             warnedRef.current = true;
             console.warn(
               `[ramka] Lightbox.VirtualSlides: ${count} slides make a ${Math.round(count * step)}px track, ` +
-                'wider than some browsers can lay out, so the last slides may be unreachable.',
+                'longer than some browsers can lay out, so the last slides may be unreachable.',
             );
           }
         }
@@ -137,9 +139,9 @@ const LightboxVirtualSlides = React.forwardRef<HTMLDivElement, LightboxVirtualSl
         measureGeometry={measureGeometry}
         resolveSlideElement={resolveSlideElement}
       >
-        <VirtualSlidesSpacer slides={start} />
+        <VirtualSlidesSpacer slides={start} vertical={orientation === 'vertical'} />
         {slides}
-        <VirtualSlidesSpacer slides={count - end} />
+        <VirtualSlidesSpacer slides={count - end} vertical={orientation === 'vertical'} />
       </LightboxSlidesEngine>
     );
   },
@@ -149,20 +151,12 @@ LightboxVirtualSlides.displayName = 'LightboxVirtualSlides';
 
 /**
  * Stands in for `slides` unmounted slides. As a flex item it gets one track
- * gap next to it, so it spans `slides × (100% + gap) − gap`.
+ * gap next to it, so it spans `slides × (100% + gap) − gap` along the track.
  */
-function VirtualSlidesSpacer({ slides }: { slides: number }) {
+function VirtualSlidesSpacer({ slides, vertical }: { slides: number; vertical: boolean }) {
   if (slides <= 0) return null;
-  return (
-    <div
-      aria-hidden
-      style={{
-        flex: 'none',
-        width: `calc(${slides} * (100% + var(${GAP_VAR}, 0px)) - var(${GAP_VAR}, 0px))`,
-        pointerEvents: 'none',
-      }}
-    />
-  );
+  const size = `calc(${slides} * (100% + var(${GAP_VAR}, 0px)) - var(${GAP_VAR}, 0px))`;
+  return <div aria-hidden style={{ flex: 'none', [vertical ? 'height' : 'width']: size, pointerEvents: 'none' }} />;
 }
 
 export { LightboxVirtualSlides };

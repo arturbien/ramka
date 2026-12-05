@@ -97,6 +97,16 @@ export const lightboxExamples: ExampleLink[] = [
     description: 'Movie posters morph into a fullscreen <video> that auto-plays on becoming active.',
   },
   {
+    slug: 'endless-reels',
+    title: 'Endless reels',
+    description:
+      'An infinite vertical video feed: orientation="vertical" stacks the slides in a column you swipe up and down, pullToClose="both" closes on a sideways pull from any reel, Lightbox.VirtualSlides mounts only the reels near the active one, and the next clips are fetched early so each reel is already playing as it scrolls in.',
+    extraSources: [
+      '(docs)/examples/lightbox/endless-reels/clips.ts',
+      '(docs)/examples/lightbox/endless-reels/clip-prefetch.ts',
+    ],
+  },
+  {
     slug: '3d-models',
     title: '3D models',
     description:
