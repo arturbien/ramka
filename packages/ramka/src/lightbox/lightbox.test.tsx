@@ -3309,6 +3309,444 @@ describe('Lightbox', () => {
       });
     });
 
+    describe('open morph name after navigating mid-morph', () => {
+      let originalRect: PropertyDescriptor | undefined;
+
+      afterEach(() => {
+        if (originalRect) {
+          Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', originalRect);
+        }
+        originalRect = undefined;
+      });
+
+      it('clears the name from the item it was set on, not the item active when the morph ends', async () => {
+        const { resolveFinished } = mockViewTransitionAPI();
+        // A resolvable destination box, so the open takes the morph path.
+        originalRect = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'getBoundingClientRect');
+        Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', {
+          value: () => ({ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} }),
+          writable: true,
+          configurable: true,
+        });
+
+        render(
+          // awaitImageDecode={false} keeps the open path synchronous so the VT
+          // callback (which assigns the item morph name) runs during the click.
+          <LightboxRoot viewTransition awaitImageDecode={false}>
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
+              Open
+            </LightboxTrigger>
+            <LightboxPortal>
+              <LightboxContent data-testid="content" aria-label="mid-morph navigation test">
+                <SlidesHost>
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
+                    {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
+                  </LightboxItem>
+                  <LightboxItem index={1} itemId="1" data-testid="item-1">
+                    {({ imageRef }) => <img ref={imageRef} src="b.jpg" alt="b" />}
+                  </LightboxItem>
+                </SlidesHost>
+              </LightboxContent>
+            </LightboxPortal>
+          </LightboxRoot>,
+        );
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        const firstImg = screen.getByTestId('item-0').querySelector('img')!;
+        expect(firstImg.style.getPropertyValue('view-transition-name')).toBe('lightbox-morph');
+
+        // Navigate while the open morph is still running.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+
+        await act(async () => resolveFinished());
+
+        // A name left on the first item duplicates the one close sets on the
+        // active item, and the browser then skips the close transition.
+        expect(firstImg.style.getPropertyValue('view-transition-name')).toBe('');
+      });
+    });
+
+    describe('morph cleanup when the open morph is interrupted', () => {
+      let originalRect: PropertyDescriptor | undefined;
+      let originalOffsetWidth: PropertyDescriptor | undefined;
+      let originalOffsetHeight: PropertyDescriptor | undefined;
+      const originalUa = navigator.userAgent;
+
+      beforeEach(() => {
+        // A resolvable destination box, so open and close take the morph path.
+        originalRect = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'getBoundingClientRect');
+        Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', {
+          value: () => ({ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} }),
+          writable: true,
+          configurable: true,
+        });
+      });
+
+      afterEach(() => {
+        if (originalRect) {
+          Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', originalRect);
+        } else {
+          delete (HTMLImageElement.prototype as unknown as Record<string, unknown>).getBoundingClientRect;
+        }
+        delete (HTMLDivElement.prototype as unknown as Record<string, unknown>).getBoundingClientRect;
+        if (originalOffsetWidth) {
+          Object.defineProperty(HTMLElement.prototype, 'offsetWidth', originalOffsetWidth);
+        }
+        if (originalOffsetHeight) {
+          Object.defineProperty(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight);
+        }
+        originalRect = undefined;
+        originalOffsetWidth = undefined;
+        originalOffsetHeight = undefined;
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUa });
+        delete (document.documentElement as unknown as Record<string, unknown>).clientWidth;
+        delete (document.documentElement as unknown as Record<string, unknown>).clientHeight;
+      });
+
+      function morphNamedElements(): Element[] {
+        return Array.from(document.querySelectorAll<HTMLElement>('*')).filter(
+          (el) => el.style.getPropertyValue('view-transition-name') === 'lightbox-morph',
+        );
+      }
+
+      /**
+       * View transitions in browser order: the update callback runs a frame
+       * after `startViewTransition` (`update`), between the old and new
+       * captures, and starting a transition skips the running one (its
+       * callback runs, then its `finished` resolves). Each capture records the
+       * elements named `lightbox-morph`; the browser skips a transition when a
+       * capture finds more than one.
+       */
+      function mockSteppedViewTransitions() {
+        type SteppedTransition = {
+          callback: () => void | Promise<void>;
+          updated: boolean;
+          skipped: boolean;
+          resolveFinished: () => void;
+          oldCapture: Element[];
+          newCapture: Element[];
+        };
+        const transitions: SteppedTransition[] = [];
+        let active: SteppedTransition | null = null;
+
+        const update = (t: SteppedTransition) => {
+          if (t.updated) return;
+          t.updated = true;
+          t.oldCapture = morphNamedElements();
+          const result = t.callback();
+          if (result && typeof (result as Promise<void>).then === 'function') {
+            (result as Promise<void>).catch(vi.fn());
+          }
+          t.newCapture = morphNamedElements();
+        };
+        const finish = (t: SteppedTransition) => {
+          if (active === t) active = null;
+          t.resolveFinished();
+        };
+        const skip = (t: SteppedTransition) => {
+          if (active !== t) return;
+          t.skipped = true;
+          update(t);
+          finish(t);
+        };
+
+        Object.defineProperty(document, 'startViewTransition', {
+          value: vi.fn((callback: () => void | Promise<void>) => {
+            if (active) skip(active);
+            let resolveFinished!: () => void;
+            const finished = new Promise<void>((r) => {
+              resolveFinished = r;
+            });
+            const t: SteppedTransition = {
+              callback,
+              updated: false,
+              skipped: false,
+              resolveFinished,
+              oldCapture: [],
+              newCapture: [],
+            };
+            transitions.push(t);
+            active = t;
+            return { finished, skipTransition: () => skip(t) };
+          }),
+          writable: true,
+          configurable: true,
+        });
+
+        return {
+          transitions,
+          update: (index: number) => act(() => update(transitions[index]!)),
+          finish: async (index: number) => {
+            await act(async () => finish(transitions[index]!));
+          },
+        };
+      }
+
+      /** Microtasks: a skipped transition's `finished.finally` runs here. */
+      const flushMicrotasks = () => act(async () => {});
+
+      function TwoItemLightbox({
+        keepMounted = false,
+        stageMorph = false,
+        open,
+        onOpenChange,
+      }: {
+        keepMounted?: boolean;
+        stageMorph?: boolean;
+        open?: boolean;
+        onOpenChange?: (open: boolean) => void;
+      }) {
+        const slides = (
+          <SlidesHost>
+            <LightboxItem index={0} itemId="0" data-testid="item-0">
+              {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
+            </LightboxItem>
+            <LightboxItem index={1} itemId="1" data-testid="item-1">
+              {({ imageRef }) => <img ref={imageRef} src="b.jpg" alt="b" />}
+            </LightboxItem>
+          </SlidesHost>
+        );
+        return (
+          // awaitImageDecode={false} keeps the open path synchronous so the
+          // morph starts during the click.
+          <LightboxRoot viewTransition awaitImageDecode={false} open={open} onOpenChange={onOpenChange}>
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
+              <img src="a-thumb.jpg" alt="a" />
+            </LightboxTrigger>
+            <LightboxTrigger itemId="1" data-testid="trigger-1">
+              <img src="b-thumb.jpg" alt="b" />
+            </LightboxTrigger>
+            <LightboxPortal keepMounted={keepMounted}>
+              <LightboxContent data-testid="content" aria-label="interrupted open morph test">
+                {stageMorph ? (
+                  <LightboxStage>
+                    {({ morphRef }) => (
+                      <div ref={morphRef} data-testid="stage-frame">
+                        {slides}
+                      </div>
+                    )}
+                  </LightboxStage>
+                ) : (
+                  slides
+                )}
+              </LightboxContent>
+            </LightboxPortal>
+          </LightboxRoot>
+        );
+      }
+
+      const itemImage = (index: number) => screen.getByTestId(`item-${index}`).querySelector('img')!;
+
+      it('captures one morph element per snapshot and leaves no name after an uninterrupted open and close', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox keepMounted />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        await vt.finish(0);
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        vt.update(1);
+        await vt.finish(1);
+
+        for (const t of vt.transitions) {
+          expect(t.oldCapture).toHaveLength(1);
+          expect(t.newCapture).toHaveLength(1);
+        }
+        expect(morphNamedElements()).toEqual([]);
+        expect(document.documentElement).not.toHaveAttribute('data-ramka-view-transition');
+      });
+
+      it('skips the open morph when the active item changes during it', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(vt.transitions[0]!.skipped).toBe(false);
+
+        // The open morph flies the first item's snapshot; once another item
+        // is active it would land on top of it.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        expect(vt.transitions[0]!.skipped).toBe(true);
+
+        await flushMicrotasks();
+        expect(morphNamedElements()).toEqual([]);
+        expect(document.documentElement).not.toHaveAttribute('data-ramka-view-transition');
+        expect(screen.getByTestId('content')).toHaveAttribute('data-open');
+      });
+
+      it('keeps a Stage morph running when the active item changes during it', async () => {
+        // The Stage frame is a div, so give divs a resolvable box too.
+        Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', {
+          value: HTMLImageElement.prototype.getBoundingClientRect,
+          writable: true,
+          configurable: true,
+        });
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox stageMorph />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(morphNamedElements()).toEqual([screen.getByTestId('stage-frame')]);
+
+        // The Stage frame stays put and its live snapshot shows the new item.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        expect(vt.transitions[0]!.skipped).toBe(false);
+
+        await vt.finish(0);
+        expect(morphNamedElements()).toEqual([]);
+      });
+
+      it('keeps the open morph when the active item changes before its snapshots are taken', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        expect(vt.transitions).toHaveLength(1);
+        // Before the update callback the morph has named no item yet; it names
+        // whichever item is active when the callback runs.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        vt.update(0);
+
+        expect(vt.transitions[0]!.skipped).toBe(false);
+        expect(morphNamedElements()).toEqual([itemImage(1)]);
+      });
+
+      it('captures one morph element when Escape follows an arrow key during the open morph', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(morphNamedElements()).toEqual([itemImage(0)]);
+
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        const activeImage = itemImage(1);
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        expect(vt.transitions).toHaveLength(2);
+
+        await flushMicrotasks();
+        vt.update(1);
+
+        // The open named the first item; a close that also names the active
+        // (second) item gives the old capture two `lightbox-morph` elements,
+        // and the browser skips the close morph.
+        expect(vt.transitions[1]!.oldCapture).toEqual([activeImage]);
+      });
+
+      it('leaves no morph name behind on a kept-mounted viewer after Escape interrupts the open morph', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox keepMounted />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        await flushMicrotasks();
+        vt.update(1);
+        await vt.finish(1);
+
+        // The parked viewer keeps its items mounted, so a stale name would
+        // collide with every later open or close.
+        expect(morphNamedElements()).toEqual([]);
+      });
+
+      it('clears the document morph state when a controlled close lands during the open morph', async () => {
+        const vt = mockSteppedViewTransitions();
+        function Controlled() {
+          const [open, setOpen] = React.useState(false);
+          return (
+            <>
+              <button type="button" data-testid="external-close" onClick={() => setOpen(false)}>
+                Close
+              </button>
+              <TwoItemLightbox open={open} onOpenChange={setOpen} />
+            </>
+          );
+        }
+        render(<Controlled />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(document.documentElement).toHaveAttribute('data-ramka-view-transition', 'opening');
+
+        fireEvent.click(screen.getByTestId('external-close'));
+        await vt.finish(0);
+
+        // A stuck isolate attribute sets `view-transition-name: none` on every
+        // element, breaking the page's own view transitions.
+        expect(document.documentElement).not.toHaveAttribute('data-ramka-view-transition');
+        expect(document.documentElement).not.toHaveAttribute('data-ramka-vt-isolate');
+        expect(morphNamedElements()).toEqual([]);
+      });
+
+      it('restores the Firefox capture inset on a kept-mounted viewer when Escape interrupts the open morph', async () => {
+        Object.defineProperty(navigator, 'userAgent', {
+          configurable: true,
+          value: 'Mozilla/5.0 (Macintosh; rv:153.0) Gecko/20100101 Firefox/153.0',
+        });
+        // Full-bleed media on both axes, so the Firefox capture inset applies.
+        originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+        originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+        Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 800 });
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 600 });
+        Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
+        Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 600 });
+
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox keepMounted />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        const inset = itemImage(0).closest<HTMLElement>('[data-ramka-slide]') ?? itemImage(0);
+        expect(inset.style.paddingLeft).not.toBe('');
+
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        await flushMicrotasks();
+        vt.update(1);
+        await vt.finish(1);
+
+        // The close saved the open's inset as the padding to restore, so the
+        // parked slide keeps the extra padding into the next open.
+        expect(inset.style.paddingLeft).toBe('');
+        expect(inset.style.paddingTop).toBe('');
+      });
+
+      it('keeps the Firefox capture inset of a close that supersedes the open before its update callback', async () => {
+        Object.defineProperty(navigator, 'userAgent', {
+          configurable: true,
+          value: 'Mozilla/5.0 (Macintosh; rv:153.0) Gecko/20100101 Firefox/153.0',
+        });
+        originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+        originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+        Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 800 });
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 600 });
+        Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
+        Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 600 });
+
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        expect(vt.transitions).toHaveLength(2);
+        const inset = itemImage(0).closest<HTMLElement>('[data-ramka-slide]') ?? itemImage(0);
+        const closeInset = inset.style.paddingLeft;
+        expect(closeInset).not.toBe('');
+
+        // The skipped open's callback still runs before the close's capture.
+        vt.update(0);
+        await flushMicrotasks();
+        expect(inset.style.paddingLeft).toBe(closeInset);
+      });
+    });
+
     describe('data-morph-target', () => {
       it('sets data-morph-target on the trigger when morphRef is unset', () => {
         render(

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-05
+
+### Fixed
+
+- Navigating to another photo while the open view transition is still running
+  no longer flies the first photo's snapshot over the new one: the open
+  transition is skipped. A `Lightbox.Stage` `morphRef` morph keeps running,
+  since its frame stays put and shows the new photo.
+- Closing after navigating during the open view transition morphs back to the
+  trigger instead of cutting. A leftover `view-transition-name` on the first
+  photo made the browser skip the close, including when Escape followed an
+  arrow key straight away.
+- A kept-mounted viewer (`keepMounted`) no longer keeps a stale
+  `view-transition-name` on a photo after an interrupted open.
+- A controlled close (`open={false}`) during the open view transition no
+  longer leaves `data-ramka-view-transition` and `data-ramka-vt-isolate` on
+  `<html>`. The isolate rule set `view-transition-name: none` on every element,
+  breaking the page's own view transitions.
+- Firefox: an interrupted open no longer leaves extra padding on the slide, or
+  removes the close transition's capture inset before its snapshot.
+
 ## [0.1.0] - 2026-11-27
 
 Items are now addressed by a stable `itemId` instead of their position, and
@@ -299,7 +320,8 @@ Initial public release. The API is early (`0.0.x`) and may still change.
 - Dual license: GPL-3.0-only, or a paid proprietary license ([ramka.dev/license](https://ramka.dev/license)). Declare the one in use on `Lightbox.Root` with `license="gpl"` or `license="commercial"`.
 - CycloneDX SBOM shipped as `sbom.cdx.json`. Releases are published from GitHub Actions with npm provenance.
 
-[Unreleased]: https://github.com/arturbien/ramka/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/arturbien/ramka/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/arturbien/ramka/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/arturbien/ramka/compare/v0.0.2...v0.1.0
 [0.0.2]: https://github.com/arturbien/ramka/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/arturbien/ramka/releases/tag/v0.0.1
