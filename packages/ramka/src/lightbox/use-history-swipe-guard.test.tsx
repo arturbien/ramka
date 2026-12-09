@@ -1,6 +1,6 @@
 import { act, cleanup, render as rtlRender } from '@testing-library/react';
 import * as React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { useHistorySwipeGuard } from './use-history-swipe-guard';
 
@@ -66,7 +66,12 @@ function wheel(target: EventTarget, deltaX: number, deltaY = 0, init: WheelEvent
   return event.defaultPrevented;
 }
 
+beforeEach(() => {
+  Object.assign(window, { GestureEvent: class {} });
+});
+
 afterEach(() => {
+  delete (window as { GestureEvent?: unknown }).GestureEvent;
   cleanup();
   document.body.replaceChildren();
 });
@@ -123,6 +128,12 @@ describe('useHistorySwipeGuard', () => {
     expect(wheel(document.body, 0, 20)).toBe(false);
     expect(wheel(document.body, 20, 0, { ctrlKey: true })).toBe(false);
     expect(wheel(document.body, 20, 0, { cancelable: false })).toBe(false);
+  });
+
+  it('does nothing outside WebKit', async () => {
+    delete (window as { GestureEvent?: unknown }).GestureEvent;
+    await render(<Guard mounted />);
+    expect(wheel(document.body, -20)).toBe(false);
   });
 
   it('only guards while mounted', async () => {

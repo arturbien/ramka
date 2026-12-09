@@ -8253,14 +8253,6 @@ describe('Lightbox', () => {
       return event;
     }
 
-    // Mid-scroll horizontally, so the history-swipe guard leaves sideways wheel alone.
-    function makeHorizontallyScrollable(el: HTMLElement) {
-      el.style.overflowX = 'auto';
-      Object.defineProperty(el, 'clientWidth', { configurable: true, value: 100 });
-      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 400 });
-      Object.defineProperty(el, 'scrollLeft', { configurable: true, value: 100 });
-    }
-
     it('wheel pull ignores events whose target is outside Stage', () => {
       render(
         <LightboxRoot defaultOpen>
@@ -8343,7 +8335,6 @@ describe('Lightbox', () => {
         const content = screen.getByTestId('content');
         const img = screen.getByAltText('test');
         const item = img.closest('[data-ramka-item]') as HTMLElement;
-        makeHorizontallyScrollable(content);
 
         // Commit a vertical pull under the dismiss threshold. The last event
         // is diagonal (not foreign: |dx| < 2·|dy|) — its X component is
@@ -8438,7 +8429,6 @@ describe('Lightbox', () => {
     it('horizontal wheel sequences keep native scroll (no preventDefault)', () => {
       render(<PullDismissLightbox />);
       const img = screen.getByAltText('test');
-      makeHorizontallyScrollable(screen.getByTestId('content'));
 
       let event!: WheelEvent;
       act(() => {

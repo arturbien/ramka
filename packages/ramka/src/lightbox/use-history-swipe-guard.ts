@@ -13,8 +13,11 @@ import { LightboxSlidesDataAttributes } from './lightbox-data-attributes';
  * so the swipe can start (WebKit r291497, bug 240183). What WebKit does honor
  * is the page's verdict on the first wheel event of a gesture — only that
  * event can start a swipe, and a canceled one counts as handled. So cancel
- * the horizontal wheel events nothing under the pointer can scroll. Chrome
- * and Firefox treat a canceled wheel the same way.
+ * the horizontal wheel events nothing under the pointer can scroll.
+ *
+ * WebKit only: Chrome and Firefox already stop the swipe at Content's
+ * `overscroll-behavior: contain`, and canceling there would only cost the
+ * rubber band at the first slide.
  *
  * The listener is only attached while Slides can't scroll left. Under a
  * non-passive wheel listener, Safari decides from the main frame alone that a
@@ -29,7 +32,8 @@ import { LightboxSlidesDataAttributes } from './lightbox-data-attributes';
  */
 export function useHistorySwipeGuard(mounted: boolean, contentRef: React.RefObject<HTMLElement | null>): void {
   React.useEffect(() => {
-    if (!mounted) return;
+    // GestureEvent has only ever shipped in WebKit.
+    if (!mounted || !('GestureEvent' in window)) return;
     let attached = false;
     const setAttached = (next: boolean) => {
       if (attached === next) return;
