@@ -3,9 +3,17 @@ import qrcode from 'qrcode-terminal';
 
 const PORT = process.env.PORT ?? '3000';
 
+// VM/container bridges, VPN tunnels and Apple's peer-to-peer links get
+// addresses a phone on the same Wi-Fi can't reach.
+const VIRTUAL_INTERFACE = /^(?:(?:bridge|utun|tun|tap|vmnet|vboxnet|docker|awdl|llw|anpi|ap)\d|br-|veth)/;
+
 function getLocalNetworkAddress() {
   const nets = networkInterfaces();
-  for (const name of Object.keys(nets)) {
+  const candidates = Object.keys(nets)
+    .filter((name) => !VIRTUAL_INTERFACE.test(name))
+    // Physical Wi-Fi/Ethernet first (`en0` on macOS, `eth0`/`wlan0` on Linux).
+    .sort((a, b) => Number(!/^(en|eth|wlan)\d/.test(a)) - Number(!/^(en|eth|wlan)\d/.test(b)));
+  for (const name of candidates) {
     for (const net of nets[name] ?? []) {
       // Skip internal (127.0.0.1) and non-IPv4 addresses.
       if (net.family === 'IPv4' && !net.internal) {
