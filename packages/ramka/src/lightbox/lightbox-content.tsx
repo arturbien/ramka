@@ -12,6 +12,7 @@ import { useLightboxZoomPublish } from './lightbox-zoom-context';
 import { getPullRuntimeSync, loadPullRuntime, type PullRuntime } from './lightbox-pull-loader';
 import { inertWhen } from '../react-compat';
 import { useContentKeyboard } from './use-content-keyboard';
+import { useHistorySwipeGuard } from './use-history-swipe-guard';
 import { useNativePinchGuard } from './use-native-pinch-guard';
 import { useTouchScrollContainment } from './use-touch-scroll-containment';
 import { mergeProps } from '../render/merge-props';
@@ -241,6 +242,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
     // still release too early. Root holds the lock until close completes.
 
     useNativePinchGuard(mounted);
+    useHistorySwipeGuard(mounted, contentRef);
 
     // Pull-to-dismiss: drag the image to close the lightbox.
     const pullMode: PullMode | null = pullToClose === true ? 'vertical' : pullToClose || null;
