@@ -28,7 +28,7 @@ import {
   inlineToPhysicalScroll,
   type ZoomRefObject,
 } from './lightbox-slides-test-utils';
-import type { TextDirection } from './lightbox-direction';
+import type { LightboxOrientation, TextDirection } from './lightbox-direction';
 
 beforeEach(() => {
   installSlidesLayoutMocks();
@@ -70,16 +70,25 @@ function SlidesLightbox({
   defaultValue = 0,
   loop = false,
   dir = 'ltr',
+  orientation,
   onValueChange,
 }: {
   itemCount?: number;
   defaultValue?: number;
   loop?: boolean;
   dir?: TextDirection;
+  orientation?: LightboxOrientation;
   onValueChange?: (value: string, details: { index: number; source: string }) => void;
 } = {}) {
   return (
-    <LightboxRoot defaultOpen defaultValue={String(defaultValue)} loop={loop} dir={dir} onValueChange={onValueChange}>
+    <LightboxRoot
+      defaultOpen
+      defaultValue={String(defaultValue)}
+      loop={loop}
+      dir={dir}
+      orientation={orientation}
+      onValueChange={onValueChange}
+    >
       {Array.from({ length: itemCount }, (_, i) => (
         <LightboxTrigger key={`t-${i}`} itemId={String(i)} data-testid={`trigger-${i}`}>
           Trigger {i}
@@ -857,6 +866,9 @@ describe('Lightbox.Slides', () => {
       observedIndex = 0,
       itemCount = 8,
       refuseClose = false,
+      orientation,
+      pullToClose,
+      loop,
     }: {
       withZoom?: boolean;
       withButtons?: boolean;
@@ -864,11 +876,16 @@ describe('Lightbox.Slides', () => {
       observedIndex?: number;
       itemCount?: number;
       refuseClose?: boolean;
+      orientation?: LightboxOrientation;
+      pullToClose?: boolean | 'vertical' | 'horizontal' | 'both';
+      loop?: boolean;
     } = {}) {
       return (
         <LightboxRoot
           {...(refuseClose ? { open: true, onOpenChange: () => {} } : { defaultOpen: true })}
           defaultValue="0"
+          orientation={orientation}
+          loop={loop}
         >
           {Array.from({ length: itemCount }, (_, i) => (
             <LightboxTrigger key={`t-${i}`} itemId={String(i)}>
@@ -876,7 +893,7 @@ describe('Lightbox.Slides', () => {
             </LightboxTrigger>
           ))}
           <LightboxPortal>
-            <LightboxContent data-testid="content" aria-label="Gesture lightbox">
+            <LightboxContent data-testid="content" aria-label="Gesture lightbox" pullToClose={pullToClose}>
               {withButtons ? <LightboxZoomIn data-testid="zoom-in">+</LightboxZoomIn> : null}
               <LightboxSlides data-testid="slides" preload={itemCount}>
                 {Array.from({ length: itemCount }, (_, i) => (
@@ -1028,6 +1045,327 @@ describe('Lightbox.Slides', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    describe('pull modes and the track edge', () => {
+      function touchDrag(el: Element, content: Element, dx: number, dy: number) {
+        act(() => {
+          dispatchPointer(el, 'pointerdown', { clientX: 200, clientY: 200 });
+          dispatchPointer(content, 'pointermove', { clientX: 200 + dx, clientY: 200 + dy });
+          dispatchPointer(content, 'pointermove', { clientX: 200 + dx * 2, clientY: 200 + dy * 2 });
+        });
+      }
+
+      function release(content: Element, x: number, y: number) {
+        act(() => {
+          dispatchPointer(content, 'pointerup', { clientX: x, clientY: y });
+        });
+      }
+
+      it('on a vertical track pulls down past the first slide only', () => {
+        render(<GestureLightbox orientation="vertical" />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        expect(content).toHaveAttribute('data-orientation', 'vertical');
+        setupGeometry(viewport, 8, WIDTH, 'ttb');
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, -20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 160);
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).toHaveAttribute('data-pulling');
+        expect(screen.getByTestId('item-0').style.transform).toMatch(/^translate\(0px, [1-9]/);
+      });
+
+      it('on a vertical track pulls up past the last slide, and not between slides', () => {
+        render(<GestureLightbox orientation="vertical" itemCount={4} />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 4, WIDTH, 'ttb');
+
+        swipeTo(viewport, 1, WIDTH, 'ttb');
+        endScroll(viewport);
+        touchDrag(screen.getByTestId('img-1'), content, 0, 20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 240);
+
+        swipeTo(viewport, 3, WIDTH, 'ttb');
+        endScroll(viewport);
+        touchDrag(screen.getByTestId('img-3'), content, 0, 20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 240);
+        touchDrag(screen.getByTestId('img-3'), content, 0, -20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('needs the track scrolled to its edge, not just the edge slide active', () => {
+        render(<GestureLightbox orientation="vertical" />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 8, WIDTH, 'ttb');
+        viewport.scrollTop = WIDTH / 2;
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 240);
+
+        viewport.scrollTop = 3;
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 240);
+
+        viewport.scrollTop = 0;
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('allows a subpixel shortfall at the end edge only', () => {
+        render(<GestureLightbox orientation="vertical" itemCount={4} />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 4, WIDTH, 'ttb');
+        swipeTo(viewport, 3, WIDTH, 'ttb');
+        endScroll(viewport);
+        const max = viewport.scrollTop;
+
+        viewport.scrollTop = max - 3;
+        touchDrag(screen.getByTestId('img-3'), content, 0, -20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 160);
+
+        viewport.scrollTop = max - 0.5;
+        touchDrag(screen.getByTestId('img-3'), content, 0, -20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('leaves a diagonal swipe between slides to the gallery', () => {
+        render(<GestureLightbox />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 8);
+        swipeTo(viewport, 3);
+        endScroll(viewport);
+
+        touchDrag(screen.getByTestId('img-3'), content, -8, 6);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 184, 212);
+
+        touchDrag(screen.getByTestId('img-3'), content, 2, 20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('"both" leaves a diagonal swipe between vertical slides to the gallery', () => {
+        render(<GestureLightbox orientation="vertical" pullToClose="both" />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 8, WIDTH, 'ttb');
+        swipeTo(viewport, 1, WIDTH, 'ttb');
+        endScroll(viewport);
+
+        touchDrag(screen.getByTestId('img-1'), content, 8, -20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 216, 160);
+
+        touchDrag(screen.getByTestId('img-1'), content, 20, -8);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('never pulls along a looping track', () => {
+        render(<GestureLightbox orientation="vertical" loop />);
+        const content = screen.getByTestId('content');
+        setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).not.toHaveAttribute('data-pulling');
+      });
+
+      it('"both" pulls across a vertical track from any slide and dismisses on release', () => {
+        render(<GestureLightbox orientation="vertical" pullToClose="both" />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 8, WIDTH, 'ttb');
+        swipeTo(viewport, 3, WIDTH, 'ttb');
+        endScroll(viewport);
+
+        touchDrag(screen.getByTestId('img-3'), content, 60, 0);
+        expect(content).toHaveAttribute('data-pulling');
+        expect(screen.getByTestId('item-3').style.transform).toMatch(/^translate\([1-9][\d.]*px, 0px\)/);
+        release(content, 380, 200);
+        expect(content).toHaveAttribute('data-pull-dismissing');
+      });
+
+      it('the default mode ignores a sideways drag on a vertical track', () => {
+        render(<GestureLightbox orientation="vertical" />);
+        const content = screen.getByTestId('content');
+        setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
+
+        touchDrag(screen.getByTestId('img-0'), content, 20, 0);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 240, 200);
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('"horizontal" on a horizontal track pulls past the first slide in the reading direction', () => {
+        render(<GestureLightbox pullToClose="horizontal" />);
+        const content = screen.getByTestId('content');
+        setupGeometry(screen.getByTestId('slides'), 8);
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 240);
+        touchDrag(screen.getByTestId('img-0'), content, -20, 0);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 160, 200);
+        touchDrag(screen.getByTestId('img-0'), content, 20, 0);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('locks from touchmove and cancels the native pan of an edge pull', () => {
+        render(<GestureLightbox orientation="vertical" />);
+        const content = screen.getByTestId('content');
+        setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
+        const img = screen.getByTestId('img-0');
+
+        act(() => {
+          dispatchPointer(img, 'pointerdown', { clientX: 200, clientY: 200 });
+        });
+        const move = new TouchEvent('touchmove', {
+          bubbles: true,
+          cancelable: true,
+          touches: [{ clientX: 200, clientY: 230 } as Touch],
+        });
+        act(() => {
+          img.dispatchEvent(move);
+        });
+        expect(move.defaultPrevented).toBe(true);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('a trackpad pulls along a vertical track only as a fresh swipe past its edge', () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+          render(<GestureLightbox orientation="vertical" itemCount={4} />);
+          const content = screen.getByTestId('content');
+          const viewport = screen.getByTestId('slides');
+          setupGeometry(viewport, 4, WIDTH, 'ttb');
+          const wheel = (deltaY: number, index = 0) => {
+            act(() => {
+              for (let i = 0; i < 3; i++) dispatchTrackpadWheel(screen.getByTestId(`img-${index}`), 0, deltaY);
+            });
+          };
+          const idle = () => {
+            act(() => {
+              vi.advanceTimersByTime(300);
+            });
+          };
+
+          // Fingers up at the first reel scroll the gallery, never pull.
+          wheel(10);
+          expect(content).not.toHaveAttribute('data-pulling');
+          idle();
+
+          // Fingers down at the first reel overscroll it: a pull.
+          wheel(-10);
+          expect(content).toHaveAttribute('data-pulling');
+          expect(viewport.style.overflowY).toBe('hidden');
+          idle();
+          expect(viewport.style.overflowY).toBe('auto');
+
+          // Between reels the gallery owns the swipe.
+          swipeTo(viewport, 1, WIDTH, 'ttb');
+          endScroll(viewport);
+          idle();
+          wheel(-10, 1);
+          expect(content).not.toHaveAttribute('data-pulling');
+          idle();
+
+          // Fingers up at the last reel overscroll its end.
+          swipeTo(viewport, 3, WIDTH, 'ttb');
+          endScroll(viewport);
+          idle();
+          wheel(10, 3);
+          expect(content).toHaveAttribute('data-pulling');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('a trackpad edge pull needs the first moving event of its stream', () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+          render(<GestureLightbox orientation="vertical" />);
+          const content = screen.getByTestId('content');
+          setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
+          const img = screen.getByTestId('img-0');
+          const stream = (lead: () => void) => {
+            act(() => {
+              lead();
+              for (let i = 0; i < 4; i++) {
+                vi.advanceTimersByTime(20);
+                dispatchTrackpadWheel(img, 0, -10);
+              }
+            });
+          };
+
+          // The stream's opening event was a pinch, dropped before the edge rule.
+          stream(() => dispatchTrackpadWheel(img, 0, -10, true));
+          expect(content).not.toHaveAttribute('data-pulling');
+          act(() => {
+            vi.advanceTimersByTime(300);
+          });
+
+          // An all-zero opening event doesn't spend the stream.
+          stream(() => dispatchTrackpadWheel(img, 0, 0));
+          expect(content).toHaveAttribute('data-pulling');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('a mouse-wheel notch past the first slide never starts an edge pull', () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+          render(<GestureLightbox orientation="vertical" />);
+          const content = screen.getByTestId('content');
+          setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
+          const img = screen.getByTestId('img-0');
+
+          act(() => {
+            for (let i = 0; i < 3; i++) {
+              dispatchTrackpadWheel(img, 0, -100);
+              vi.advanceTimersByTime(60);
+            }
+          });
+          expect(content).not.toHaveAttribute('data-pulling');
+          expect(content).not.toHaveAttribute('data-pull-dismissing');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('"both" lets a trackpad pull across a vertical track', () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+          render(<GestureLightbox orientation="vertical" pullToClose="both" />);
+          const content = screen.getByTestId('content');
+          const viewport = screen.getByTestId('slides');
+          setupGeometry(viewport, 8, WIDTH, 'ttb');
+          act(() => {
+            for (let i = 0; i < 3; i++) dispatchTrackpadWheel(screen.getByTestId('img-0'), -10, 0);
+          });
+          expect(content).toHaveAttribute('data-pulling');
+          expect(viewport.style.overflowY).toBe('hidden');
+          act(() => {
+            vi.advanceTimersByTime(90 + 50);
+          });
+          expect(viewport.style.overflowY).toBe('auto');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
     });
 
     it('a new trackpad gesture after a pull springs back can swipe and pull again', () => {
@@ -1906,5 +2244,97 @@ describe.each<TextDirection>(['ltr', 'rtl'])('Lightbox.Slides (dir=%s)', (dir) =
     act(() => flushRaf());
     expect(activeThumb()).toBe(0);
     expect(viewport.scrollLeft).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Orientation
+// ---------------------------------------------------------------------------
+
+describe.each<TextDirection>(['ltr', 'rtl'])('Lightbox.Slides (orientation=vertical, dir=%s)', (dir) => {
+  function setup(props: Parameters<typeof SlidesLightbox>[0] = {}) {
+    render(<SlidesLightbox dir={dir} orientation="vertical" {...props} />);
+    const viewport = screen.getByTestId('slides');
+    setupGeometry(viewport, 8, WIDTH, 'ttb');
+    return viewport;
+  }
+
+  function touchDrag(viewport: HTMLElement, dx: number, dy: number) {
+    act(() => {
+      viewport.dispatchEvent(
+        new TouchEvent('touchstart', { bubbles: true, touches: [{ clientX: 100, clientY: 100 } as Touch] }),
+      );
+      viewport.dispatchEvent(
+        new TouchEvent('touchmove', {
+          bubbles: true,
+          touches: [{ clientX: 100 + dx, clientY: 100 + dy } as Touch],
+        }),
+      );
+    });
+  }
+
+  it('lays out a vertical snap scroller', () => {
+    const viewport = setup();
+    expect(viewport).toHaveAttribute('data-orientation', 'vertical');
+    expect(viewport.style.flexDirection).toBe('column');
+    expect(viewport.style.overflowY).toBe('auto');
+    expect(viewport.style.overflowX).toBe('hidden');
+    expect(viewport.style.scrollSnapType).toBe('y mandatory');
+    expect(viewport.style.touchAction).toBe('pan-y');
+  });
+
+  it('derives the active index from a vertical swipe', () => {
+    const viewport = setup();
+    swipeTo(viewport, 3, WIDTH, 'ttb');
+    expect(activeThumb()).toBe(3);
+    endScroll(viewport);
+    expect(activeThumb()).toBe(3);
+    expect(viewport.scrollLeft).toBe(0);
+  });
+
+  it('scrolls vertically to the slide a thumbnail selects, whatever the reading direction', () => {
+    const viewport = setup();
+    act(() => {
+      fireEvent.click(screen.getByTestId('thumb-5'));
+    });
+    act(() => flushRaf());
+    expect(activeThumb()).toBe(5);
+    expect(viewport.scrollTop).toBe(5 * WIDTH);
+    expect(viewport.scrollLeft).toBe(0);
+  });
+
+  it('opens on the active slide', () => {
+    const viewport = setup({ defaultValue: 6 });
+    act(() => flushRaf());
+    expect(viewport.scrollTop).toBe(6 * WIDTH);
+  });
+
+  it('locks navigation for a vertical finger slide', () => {
+    const viewport = setup();
+    touchDrag(viewport, 0, 40);
+    act(() => {
+      fireEvent.click(screen.getByTestId('thumb-4'));
+    });
+    expect(activeThumb()).toBe(0);
+  });
+
+  it('leaves navigation free during a sideways finger slide (that is a pull, not a swipe)', () => {
+    const viewport = setup();
+    touchDrag(viewport, 40, 0);
+    act(() => {
+      fireEvent.click(screen.getByTestId('thumb-4'));
+    });
+    expect(activeThumb()).toBe(4);
+  });
+});
+
+describe('Lightbox.Slides (orientation=horizontal)', () => {
+  it('keeps the horizontal scroller and leaves touch-action to the browser', () => {
+    render(<SlidesLightbox />);
+    const viewport = screen.getByTestId('slides');
+    expect(viewport).toHaveAttribute('data-orientation', 'horizontal');
+    expect(viewport.style.scrollSnapType).toBe('x mandatory');
+    expect(viewport.style.overflowX).toBe('auto');
+    expect(viewport.style.touchAction).toBeFalsy();
   });
 });

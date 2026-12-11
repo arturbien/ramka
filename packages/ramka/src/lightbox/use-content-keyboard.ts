@@ -97,8 +97,7 @@ export function useContentKeyboard({
       // itself (default focus after open). Without Stage, Content is the
       // stage. Escape stays dialog-scoped.
       const stage = stageElementRef.current;
-      const focusOutsideStage =
-        !!stage && !!target && target !== el && !stage.contains(target);
+      const focusOutsideStage = !!stage && !!target && target !== el && !stage.contains(target);
 
       // Image zoom rides the *unmodified* keys only, so it coexists with
       // browser page zoom (above). Runs when focus is in Stage (or Content,
@@ -123,8 +122,8 @@ export function useContentKeyboard({
       }
 
       const isArrow = event.key.startsWith('Arrow');
-      const isGalleryNavKey =
-        isArrow || event.key === 'Home' || event.key === 'End';
+      const pageDelta = event.key === 'PageDown' ? 1 : event.key === 'PageUp' ? -1 : 0;
+      const isGalleryNavKey = isArrow || pageDelta !== 0 || event.key === 'Home' || event.key === 'End';
 
       if (isGalleryNavKey && focusOutsideStage) {
         return;
@@ -165,8 +164,11 @@ export function useContentKeyboard({
 
       let nextIndex: number | null = null;
       // Horizontal arrows follow the reading direction, so ArrowLeft advances
-      // an RTL gallery. Vertical arrows always follow index order.
-      const delta = arrowKeyIndexDelta(event.key, dir);
+      // an RTL gallery. Vertical arrows and PageUp/PageDown always follow
+      // index order — the page keys step one slide on either track, where a
+      // focused vertical scroller would otherwise page natively and a
+      // horizontal one ignore them.
+      const delta = arrowKeyIndexDelta(event.key, dir) || pageDelta;
 
       if (delta !== 0) {
         nextIndex = loop
@@ -187,17 +189,6 @@ export function useContentKeyboard({
         navigate(nextIndex, 'keyboard');
       }
     },
-    [
-      mounted,
-      activeIndex,
-      itemCount,
-      loop,
-      navigate,
-      setOpen,
-      activeZoomRef,
-      stageElementRef,
-      isScrollingRef,
-      dir,
-    ],
+    [mounted, activeIndex, itemCount, loop, navigate, setOpen, activeZoomRef, stageElementRef, isScrollingRef, dir],
   );
 }

@@ -5,6 +5,13 @@
  */
 
 import { clamp, round, type GestureAxis } from './gesture-shared';
+import {
+  overscrollsTrackStart,
+  trackAxis,
+  type LightboxOrientation,
+  type LightboxPullToClose,
+  type TrackFlow,
+} from './lightbox-direction';
 
 export type { GestureAxis } from './gesture-shared';
 
@@ -56,10 +63,7 @@ export function computePullTransform(
   // Same near-origin slope as the previous proportional damping (the leash's
   // derivative at 0 is exactly `dampFactor`), but flattening to the ceiling.
   const maxTravelX = dismissDistance * PULL_DAMP_X_TRAVEL_RATIO;
-  const dampedX =
-    Math.sign(rawDeltaX) *
-    maxTravelX *
-    (1 - Math.exp(-(Math.abs(rawDeltaX) * dampFactor) / maxTravelX));
+  const dampedX = Math.sign(rawDeltaX) * maxTravelX * (1 - Math.exp(-(Math.abs(rawDeltaX) * dampFactor) / maxTravelX));
 
   const progress = Math.min(absY / dismissDistance, 1);
   const scale = 1 - progress * (1 - minScale);
@@ -67,14 +71,89 @@ export function computePullTransform(
   return { x: dampedX, y: dampedY, scale, progress };
 }
 
-/** Average vertical velocity (px/s) across a series of `{ y, t }` samples. */
-export function computePullVelocity(samples: readonly { y: number; t: number }[]): number {
+/**
+ * {@link computePullTransform} for a pull along either axis. The pull axis
+ * gets the travel curve and drives scale/progress; the other axis is the
+ * leashed follow-along drift.
+ */
+export function computeAxisPullTransform(
+  axis: PullAxis,
+  rawDeltaX: number,
+  rawDeltaY: number,
+  dismissDistance: number,
+  minScale: number,
+): PullTransform {
+  if (axis === 'vertical') return computePullTransform(rawDeltaX, rawDeltaY, dismissDistance, minScale);
+  const t = computePullTransform(rawDeltaY, rawDeltaX, dismissDistance, minScale);
+  return { x: t.y, y: t.x, scale: t.scale, progress: t.progress };
+}
+
+/** Average velocity (px/s) along the pull axis across `{ position, t }` samples. */
+export function computePullVelocity(samples: readonly { position: number; t: number }[]): number {
   if (samples.length < 2) return 0;
   const first = samples[0];
   const last = samples[samples.length - 1];
   const dt = last.t - first.t;
   if (dt === 0) return 0;
-  return ((last.y - first.y) / dt) * 1000;
+  return ((last.position - first.position) / dt) * 1000;
+}
+
+/** Axis a pull travels along once locked. */
+export type PullAxis = LightboxOrientation;
+
+/** Content `pullToClose` axes: one axis, or whichever the drag commits to. */
+export type PullMode = Exclude<LightboxPullToClose, boolean>;
+
+export function isPullModeAxis(mode: PullMode, axis: PullAxis): boolean {
+  return mode === 'both' || mode === axis;
+}
+
+/** The mounted `Lightbox.Slides` track, as the pull's edge rule sees it. */
+export interface PullTrack {
+  flow: TrackFlow;
+  activeIndex: number;
+  itemCount: number;
+  loop: boolean;
+}
+
+/**
+ * Whether a pull along `axis` may start, given the finger's signed delta on
+ * that axis. Across the track (or with no track) always: the gallery never
+ * scrolls that way. Along the track only as overscroll past its first or last
+ * slide, so swiping between slides never becomes a dismiss — never on a loop,
+ * which has no edge, and always on a single slide, which has nowhere to go.
+ */
+export function canPullAlong(axis: PullAxis, signedDelta: number, track: PullTrack | null): boolean {
+  if (!track || trackAxis(track.flow) !== axis) return true;
+  if (track.itemCount <= 1) return true;
+  if (track.loop || signedDelta === 0) return false;
+  return overscrollsTrackStart(track.flow, signedDelta)
+    ? track.activeIndex === 0
+    : track.activeIndex === track.itemCount - 1;
+}
+
+/** The component of an `(x, y)` delta along `axis`. */
+export function alongAxis(axis: PullAxis, x: number, y: number): number {
+  return axis === 'vertical' ? y : x;
+}
+
+/**
+ * Direction lock for a touch pull. `'pending'` until the drag travels past
+ * `lockDistance`; then the dominant axis when the mode and edge rule allow
+ * it, else `'none'` — the gesture is not a pull. Never the minor axis: a
+ * diagonal swipe between slides belongs to the gallery, and taking it over
+ * would cancel the swipe.
+ */
+export function resolvePullLockAxis(
+  mode: PullMode,
+  deltaX: number,
+  deltaY: number,
+  lockDistance: number,
+  track: PullTrack | null,
+): PullAxis | 'none' | 'pending' {
+  const axis = resolveDragAxis(deltaX, deltaY, lockDistance);
+  if (axis === 'none') return 'pending';
+  return isPullModeAxis(mode, axis) && canPullAlong(axis, alongAxis(axis, deltaX, deltaY), track) ? axis : 'none';
 }
 
 /**
@@ -91,13 +170,13 @@ export function resolveDragAxis(deltaX: number, deltaY: number, lockDistance: nu
  * threshold, or flicked fast enough in the same direction as the drag.
  */
 export function shouldDismissPull(
-  deltaY: number,
+  delta: number,
   velocity: number,
   dismissDistance: number,
   dismissVelocity: number,
 ): boolean {
-  const sameDirection = (deltaY > 0 && velocity > 0) || (deltaY < 0 && velocity < 0);
-  return Math.abs(deltaY) >= dismissDistance || (Math.abs(velocity) >= dismissVelocity && sameDirection);
+  const sameDirection = (delta > 0 && velocity > 0) || (delta < 0 && velocity < 0);
+  return Math.abs(delta) >= dismissDistance || (Math.abs(velocity) >= dismissVelocity && sameDirection);
 }
 
 /**
@@ -138,12 +217,7 @@ export function wheelAxis(deltaX: number, deltaY: number): GestureAxis {
  *   by `p = 1`. Larger settles more fully (crisper arrival, less tail).
  * @param samples Number of `linear()` stops (more = smoother, longer string).
  */
-export function springEasingLinear(
-  initialVelocity = 0,
-  damping = 1,
-  settle = 6,
-  samples = 40,
-): string {
+export function springEasingLinear(initialVelocity = 0, damping = 1, settle = 6, samples = 40): string {
   const zeta = clamp(damping, 0.05, 4);
   const omega = settle / zeta; // natural frequency (ζω = settle)
   const vn = initialVelocity;
