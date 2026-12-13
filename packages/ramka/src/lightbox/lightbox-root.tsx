@@ -272,7 +272,37 @@ interface LightboxRootProps<Payload = unknown> {
    * ignored). Skipped when unset.
    */
   onBeforeClose?: LightboxBeforeClose;
+  /**
+   * Where focus goes once the lightbox has closed, as Base UI's Dialog
+   * `finalFocus`. By default it returns to the trigger the close landed on
+   * (or the one that opened the lightbox).
+   *
+   * - `true` (default) — the default target.
+   * - `false` — leave focus where it is.
+   * - `RefObject` — focus the ref's element, or the default target when it
+   *   is empty.
+   * - `function` — called with `{ trigger }`, the default target (or `null`
+   *   when no trigger is mounted). Return an element to focus it, `true` or
+   *   `null` for the default target, or `false` / `undefined` to leave focus
+   *   where it is.
+   *
+   * The keyboard-or-pointer focus-ring hint applies to whichever element
+   * receives focus.
+   * @default true
+   */
+  finalFocus?: LightboxFinalFocus;
 }
+
+/** Context passed to a {@link LightboxRootProps.finalFocus} function. */
+interface LightboxFinalFocusContext {
+  /** The element focus returns to by default, or `null` when none is mounted. */
+  trigger: HTMLElement | null;
+}
+
+type LightboxFinalFocus =
+  | boolean
+  | React.RefObject<HTMLElement | null>
+  | ((ctx: LightboxFinalFocusContext) => boolean | HTMLElement | null | void);
 
 /** Context passed to {@link LightboxRootProps.onBeforeOpen}. */
 interface LightboxBeforeOpenContext {
@@ -339,6 +369,19 @@ function pickTriggerRegistration(
   return pick;
 }
 
+/**
+ * Applies `finalFocus` to the default return-focus target. `null` means leave
+ * focus where it is.
+ */
+function resolveFinalFocus(finalFocus: LightboxFinalFocus, trigger: HTMLElement | null): HTMLElement | null {
+  if (finalFocus === true) return trigger;
+  if (finalFocus === false) return null;
+  if (typeof finalFocus !== 'function') return finalFocus.current ?? trigger;
+  const target = finalFocus({ trigger });
+  if (target === true || target === null) return trigger;
+  return target || null;
+}
+
 function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
   const {
     children,
@@ -360,6 +403,7 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
     awaitImageDecode = true,
     onBeforeOpen,
     onBeforeClose,
+    finalFocus = true,
   } = props;
 
   // Behavior always needs a concrete direction; the attribute is only written
@@ -377,6 +421,11 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
   React.useEffect(() => {
     onBeforeCloseRef.current = onBeforeClose;
   }, [onBeforeClose]);
+
+  const finalFocusRef = React.useRef(finalFocus);
+  React.useEffect(() => {
+    finalFocusRef.current = finalFocus;
+  }, [finalFocus]);
 
   /** Aborts an in-flight `onBeforeOpen` when a newer open/close starts. */
   const beforeOpenAbortRef = React.useRef<AbortController | null>(null);
@@ -682,6 +731,7 @@ function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {
       openingTriggerElementRef.current = null;
       openingTriggerImageRef.current = null;
     }
+    el = resolveFinalFocus(finalFocusRef.current, el);
     if (!el) {
       closeFocusVisibleRef.current = undefined;
       return;
@@ -1886,4 +1936,6 @@ export type {
   LightboxBeforeOpenContext,
   LightboxBeforeClose,
   LightboxBeforeCloseContext,
+  LightboxFinalFocus,
+  LightboxFinalFocusContext,
 };

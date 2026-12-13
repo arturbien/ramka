@@ -144,6 +144,8 @@ export type {
   LightboxBeforeOpenContext,
   LightboxBeforeClose,
   LightboxBeforeCloseContext,
+  LightboxFinalFocus,
+  LightboxFinalFocusContext,
 } from './lightbox-root';
 export type {
   ScrollTriggerIntoView as LightboxScrollTriggerIntoView,

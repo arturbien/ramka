@@ -111,6 +111,12 @@ export const generatedProps: Record<string, PropRow[]> = {
       type: "LightboxBeforeClose",
       description: "Called synchronously just before close commits — and, when View Transitions are on, **before** the old snapshot is captured. Use this to freeze custom media (`video.pause()`, stop a rAF loop, …) so the close morph isn’t a mid-frame.\n\nUnlike `onBeforeOpen`, this cannot delay close (return values are ignored). Skipped when unset.",
     },
+    {
+      name: "finalFocus",
+      type: "LightboxFinalFocus",
+      default: "true",
+      description: "Where focus goes once the lightbox has closed, as Base UI's Dialog `finalFocus`. By default it returns to the trigger the close landed on (or the one that opened the lightbox).\n\n- `true` (default) — the default target.\n- `false` — leave focus where it is.\n- `RefObject` — focus the ref's element, or the default target when it is empty.\n- `function` — called with `{ trigger }`, the default target (or `null` when no trigger is mounted). Return an element to focus it, `true` or `null` for the default target, or `false` / `undefined` to leave focus where it is.\n\nThe keyboard-or-pointer focus-ring hint applies to whichever element receives focus.",
+    },
   ],
   "api-trigger": [
     {
