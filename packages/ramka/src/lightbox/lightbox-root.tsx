@@ -138,9 +138,9 @@ interface LightboxRootProps<Payload = unknown> {
    * Up / Down arrows move between slides, and the thumbnail strip follows the
    * vertical scroll. Reading direction doesn't mirror a vertical track.
    *
-   * Pull-to-dismiss along the same axis only starts at the first or last
-   * slide, so a swipe is never mistaken for a pull; see `Lightbox.Content`
-   * `pullToClose`.
+   * `Lightbox.Content`'s default `pullToClose` follows it: a vertical feed
+   * closes with a sideways pull. A pull along the track only starts at the
+   * first or last slide, so a swipe is never mistaken for a pull.
    * @default 'horizontal'
    */
   orientation?: LightboxOrientation;

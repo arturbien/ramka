@@ -28,7 +28,7 @@ import {
   inlineToPhysicalScroll,
   type ZoomRefObject,
 } from './lightbox-slides-test-utils';
-import type { LightboxOrientation, TextDirection } from './lightbox-direction';
+import type { LightboxOrientation, LightboxPullToClose, TextDirection } from './lightbox-direction';
 
 beforeEach(() => {
   installSlidesLayoutMocks();
@@ -877,7 +877,7 @@ describe('Lightbox.Slides', () => {
       itemCount?: number;
       refuseClose?: boolean;
       orientation?: LightboxOrientation;
-      pullToClose?: boolean | 'vertical' | 'horizontal' | 'both';
+      pullToClose?: LightboxPullToClose;
       loop?: boolean;
     } = {}) {
       return (
@@ -1063,7 +1063,7 @@ describe('Lightbox.Slides', () => {
       }
 
       it('on a vertical track pulls down past the first slide only', () => {
-        render(<GestureLightbox orientation="vertical" />);
+        render(<GestureLightbox orientation="vertical" pullToClose="vertical" />);
         const viewport = screen.getByTestId('slides');
         const content = screen.getByTestId('content');
         expect(content).toHaveAttribute('data-orientation', 'vertical');
@@ -1079,7 +1079,7 @@ describe('Lightbox.Slides', () => {
       });
 
       it('on a vertical track pulls up past the last slide, and not between slides', () => {
-        render(<GestureLightbox orientation="vertical" itemCount={4} />);
+        render(<GestureLightbox orientation="vertical" pullToClose="vertical" itemCount={4} />);
         const viewport = screen.getByTestId('slides');
         const content = screen.getByTestId('content');
         setupGeometry(viewport, 4, WIDTH, 'ttb');
@@ -1100,7 +1100,7 @@ describe('Lightbox.Slides', () => {
       });
 
       it('needs the track scrolled to its edge, not just the edge slide active', () => {
-        render(<GestureLightbox orientation="vertical" />);
+        render(<GestureLightbox orientation="vertical" pullToClose="vertical" />);
         const viewport = screen.getByTestId('slides');
         const content = screen.getByTestId('content');
         setupGeometry(viewport, 8, WIDTH, 'ttb');
@@ -1121,7 +1121,7 @@ describe('Lightbox.Slides', () => {
       });
 
       it('allows a subpixel shortfall at the end edge only', () => {
-        render(<GestureLightbox orientation="vertical" itemCount={4} />);
+        render(<GestureLightbox orientation="vertical" pullToClose="vertical" itemCount={4} />);
         const viewport = screen.getByTestId('slides');
         const content = screen.getByTestId('content');
         setupGeometry(viewport, 4, WIDTH, 'ttb');
@@ -1195,10 +1195,39 @@ describe('Lightbox.Slides', () => {
         expect(content).toHaveAttribute('data-pull-dismissing');
       });
 
-      it('the default mode ignores a sideways drag on a vertical track', () => {
-        render(<GestureLightbox orientation="vertical" />);
+      it('"vertical" ignores a sideways drag on a vertical track', () => {
+        render(<GestureLightbox orientation="vertical" pullToClose="vertical" />);
         const content = screen.getByTestId('content');
         setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
+
+        touchDrag(screen.getByTestId('img-0'), content, 20, 0);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 240, 200);
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('the default pulls across a vertical track from any slide, and never along it', () => {
+        render(<GestureLightbox orientation="vertical" />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 8, WIDTH, 'ttb');
+
+        touchDrag(screen.getByTestId('img-0'), content, 0, 20);
+        expect(content).not.toHaveAttribute('data-pulling');
+        release(content, 200, 240);
+
+        swipeTo(viewport, 3, WIDTH, 'ttb');
+        endScroll(viewport);
+        touchDrag(screen.getByTestId('img-3'), content, 20, 0);
+        expect(content).toHaveAttribute('data-pulling');
+      });
+
+      it('the default pulls vertically on a horizontal track', () => {
+        render(<GestureLightbox />);
+        const content = screen.getByTestId('content');
+        setupGeometry(screen.getByTestId('slides'), 8);
 
         touchDrag(screen.getByTestId('img-0'), content, 20, 0);
         expect(content).not.toHaveAttribute('data-pulling');
@@ -1224,7 +1253,7 @@ describe('Lightbox.Slides', () => {
       });
 
       it('locks from touchmove and cancels the native pan of an edge pull', () => {
-        render(<GestureLightbox orientation="vertical" />);
+        render(<GestureLightbox orientation="vertical" pullToClose="vertical" />);
         const content = screen.getByTestId('content');
         setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
         const img = screen.getByTestId('img-0');
@@ -1247,7 +1276,7 @@ describe('Lightbox.Slides', () => {
       it('a trackpad pulls along a vertical track only as a fresh swipe past its edge', () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         try {
-          render(<GestureLightbox orientation="vertical" itemCount={4} />);
+          render(<GestureLightbox orientation="vertical" pullToClose="vertical" itemCount={4} />);
           const content = screen.getByTestId('content');
           const viewport = screen.getByTestId('slides');
           setupGeometry(viewport, 4, WIDTH, 'ttb');
@@ -1296,7 +1325,7 @@ describe('Lightbox.Slides', () => {
       it('a trackpad edge pull needs the first moving event of its stream', () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         try {
-          render(<GestureLightbox orientation="vertical" />);
+          render(<GestureLightbox orientation="vertical" pullToClose="vertical" />);
           const content = screen.getByTestId('content');
           setupGeometry(screen.getByTestId('slides'), 8, WIDTH, 'ttb');
           const img = screen.getByTestId('img-0');

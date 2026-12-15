@@ -8,7 +8,7 @@ import { clamp, round, type GestureAxis } from './gesture-shared';
 import {
   overscrollsTrackStart,
   trackAxis,
-  type LightboxOrientation,
+  type LightboxPullAxis,
   type LightboxPullToClose,
   type TrackFlow,
 } from './lightbox-direction';
@@ -99,7 +99,7 @@ export function computePullVelocity(samples: readonly { position: number; t: num
 }
 
 /** Axis a pull travels along once locked. */
-export type PullAxis = LightboxOrientation;
+export type PullAxis = LightboxPullAxis;
 
 /** Content `pullToClose` axes: one axis, or whichever the drag commits to. */
 export type PullMode = Exclude<LightboxPullToClose, boolean>;
@@ -158,7 +158,7 @@ export function resolvePullLockAxis(
 
 /**
  * Direction-lock: `'none'` until the pointer travels past `lockDistance`, then
- * whichever axis dominates. Ties resolve to vertical (favoring dismiss).
+ * whichever axis dominates. Ties resolve to vertical.
  */
 export function resolveDragAxis(deltaX: number, deltaY: number, lockDistance: number): GestureAxis {
   if (Math.hypot(deltaX, deltaY) < lockDistance) return 'none';

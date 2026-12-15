@@ -100,8 +100,11 @@ interface LightboxContentProps extends React.ComponentPropsWithRef<'div'> {
   /** Dialog contents (close, slides/items, chrome). */
   children?: React.ReactNode;
   /**
-   * Enable pull-to-close on touch and trackpad wheel, along the given axes
-   * (`true` is `'vertical'`). Starts from anywhere in Stage (or Content when
+   * Enable pull-to-close on touch and trackpad wheel, along the given axes.
+   * `true` pulls across the slides track: `'vertical'` in a horizontal
+   * gallery, `'horizontal'` in a vertical feed, so it works from any slide.
+   * An axis name pins that axis whatever the orientation; either way the
+   * pull closes in both directions. Starts from anywhere in Stage (or Content when
    * Stage is omitted), except interactive controls. Along a `Lightbox.Slides`
    * track a pull only starts as an overscroll past the first or last slide
    * (never on `loop`; on a trackpad, only from a new swipe started at the
@@ -243,7 +246,8 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
     useNativePinchGuard(mounted);
 
     // Pull-to-dismiss: drag the image to close the lightbox.
-    const pullMode: PullMode | null = pullToClose === true ? 'vertical' : pullToClose || null;
+    const pullMode: PullMode | null =
+      pullToClose === true ? (orientation === 'vertical' ? 'horizontal' : 'vertical') : pullToClose || null;
     // Read by the pull when it locks; a ref so navigation never churns its listeners.
     const pullTrackRef = React.useRef<PullTrack | null>(null);
     const pullFlow = trackFlow(orientation, dir);

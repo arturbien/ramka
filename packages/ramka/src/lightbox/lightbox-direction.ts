@@ -22,11 +22,14 @@ export type TextDirection = 'ltr' | 'rtl';
 /** The axis slides advance along. */
 export type LightboxOrientation = 'horizontal' | 'vertical';
 
+/** The physical axis a pull-to-close travels along, in either direction. */
+export type LightboxPullAxis = 'horizontal' | 'vertical';
+
 /**
- * `Lightbox.Content` `pullToClose`: off, `true` (vertical), one axis, or
- * `'both'` for whichever axis the drag commits to.
+ * `Lightbox.Content` `pullToClose`: off, `true` (across the slides track),
+ * one physical axis, or `'both'` for whichever axis the drag commits to.
  */
-export type LightboxPullToClose = boolean | LightboxOrientation | 'both';
+export type LightboxPullToClose = boolean | LightboxPullAxis | 'both';
 
 /**
  * Which way a slides track advances: along the inline axis in either reading

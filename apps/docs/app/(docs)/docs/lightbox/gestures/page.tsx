@@ -46,20 +46,21 @@ export default function LightboxGesturesPage() {
         }
       >
         <p>
-          Content enables pull-to-dismiss by default (<code className="text-xs">pullToClose</code>). A vertical drag
-          (touch) or two-finger swipe (trackpad) scales the surface and sets{' '}
+          Content enables pull-to-close by default (<code className="text-xs">pullToClose</code>). A drag (touch) or
+          two-finger swipe (trackpad) across the slides — vertical in a horizontal gallery — scales the surface and sets{' '}
           <code className="text-xs">data-pulling</code> / <code className="text-xs">data-pull-dismissing</code> plus{' '}
           <code className="text-xs">--lightbox-pull-progress</code> (0→1).
         </p>
         <p>
-          Pick the axes with <code className="text-xs">pullToClose</code>:{' '}
-          <code className="text-xs">&quot;vertical&quot;</code> (the default, same as{' '}
-          <code className="text-xs">true</code>), <code className="text-xs">&quot;horizontal&quot;</code>,{' '}
+          Pick the axes with <code className="text-xs">pullToClose</code>: <code className="text-xs">true</code> (the
+          default: across the slides track, so vertical in a horizontal gallery and sideways in a vertical feed),{' '}
+          <code className="text-xs">&quot;vertical&quot;</code> or{' '}
+          <code className="text-xs">&quot;horizontal&quot;</code> to pin one axis,{' '}
           <code className="text-xs">&quot;both&quot;</code> (whichever axis the drag commits to), or{' '}
-          <code className="text-xs">false</code>. Across the Slides track a pull starts from any slide. Along the track
-          it starts only as an overscroll past the first or last slide, never on <code className="text-xs">loop</code>,
-          so swiping between slides never closes the viewer. On a trackpad that takes a new swipe started at the edge:
-          one that scrolled the gallery there keeps scrolling.
+          <code className="text-xs">false</code>. Every axis closes in both directions. Across the Slides track a pull
+          starts from any slide. Along the track it starts only as an overscroll past the first or last slide, never on{' '}
+          <code className="text-xs">loop</code>, so swiping between slides never closes the viewer. On a trackpad that
+          takes a new swipe started at the edge: one that scrolled the gallery there keeps scrolling.
         </p>
         <ul className="list-disc space-y-2 pl-5">
           <li>
@@ -118,10 +119,10 @@ export default function LightboxGesturesPage() {
           <code className="text-xs">data-orientation</code> so chrome can sit along the track.
         </p>
         <p>
-          The default <code className="text-xs">pullToClose</code> stays vertical, so on a vertical track it closes only
-          past the first or last slide. Pass <code className="text-xs">&quot;both&quot;</code> to add a sideways pull
-          from any slide, as the <DocsLink href="/examples/lightbox/endless-reels">Endless reels example</DocsLink>{' '}
-          does.
+          The default <code className="text-xs">pullToClose</code> follows the track, so a vertical feed closes with a
+          sideways pull from any slide. Pass <code className="text-xs">&quot;both&quot;</code> to also close with a
+          vertical pull past the first or last slide, as the{' '}
+          <DocsLink href="/examples/lightbox/endless-reels">Endless reels example</DocsLink> does.
         </p>
       </DocsSection>
 

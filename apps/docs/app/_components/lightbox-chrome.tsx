@@ -271,7 +271,7 @@ export function LightboxGallery({
   maxZoom = 6,
   thumbnails = 'desktop',
   zoomControls = true,
-  pullToClose = 'both',
+  pullToClose = true,
   /**
    * `scrim` — translucent white/black (default).
    * `solid` — opaque `bg-white dark:bg-black` (prefer with instant
@@ -327,7 +327,7 @@ export function LightboxGallery({
   thumbnails?: 'desktop' | 'always' | 'never';
   /** Desktop ZoomIn/ZoomOut toolbar buttons (default true). Off for video etc. */
   zoomControls?: boolean;
-  /** Pass `false` when content owns drags (maps, orbit, …). @default 'both' */
+  /** Pass `false` when content owns drags (maps, orbit, …). @default true */
   pullToClose?: Lightbox.LightboxPullToClose;
   backdrop?: 'scrim' | 'solid';
   slidesLayout?: 'bleed' | 'snug';

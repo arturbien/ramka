@@ -81,7 +81,7 @@ export const generatedProps: Record<string, PropRow[]> = {
       name: "orientation",
       type: "LightboxOrientation",
       default: "'horizontal'",
-      description: "The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top to bottom (a Reels / Shorts style feed): swipes, the wheel and the Up / Down arrows move between slides, and the thumbnail strip follows the vertical scroll. Reading direction doesn't mirror a vertical track.\n\nPull-to-dismiss along the same axis only starts at the first or last slide, so a swipe is never mistaken for a pull; see `Lightbox.Content` `pullToClose`.",
+      description: "The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top to bottom (a Reels / Shorts style feed): swipes, the wheel and the Up / Down arrows move between slides, and the thumbnail strip follows the vertical scroll. Reading direction doesn't mirror a vertical track.\n\n`Lightbox.Content`'s default `pullToClose` follows it: a vertical feed closes with a sideways pull. A pull along the track only starts at the first or last slide, so a swipe is never mistaken for a pull.",
     },
     {
       name: "viewTransition",
@@ -185,7 +185,7 @@ export const generatedProps: Record<string, PropRow[]> = {
       name: "pullToClose",
       type: "LightboxPullToClose",
       default: "true",
-      description: "Enable pull-to-close on touch and trackpad wheel, along the given axes (`true` is `'vertical'`). Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Along a `Lightbox.Slides` track a pull only starts as an overscroll past the first or last slide (never on `loop`; on a trackpad, only from a new swipe started at the edge), so swiping between slides never closes; across the track it starts anywhere. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.",
+      description: "Enable pull-to-close on touch and trackpad wheel, along the given axes. `true` pulls across the slides track: `'vertical'` in a horizontal gallery, `'horizontal'` in a vertical feed, so it works from any slide. An axis name pins that axis whatever the orientation; either way the pull closes in both directions. Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Along a `Lightbox.Slides` track a pull only starts as an overscroll past the first or last slide (never on `loop`; on a trackpad, only from a new swipe started at the edge), so swiping between slides never closes; across the track it starts anywhere. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.",
     },
   ],
   "api-stage": [
