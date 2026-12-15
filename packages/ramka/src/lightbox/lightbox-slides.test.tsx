@@ -948,6 +948,30 @@ describe('Lightbox.Slides', () => {
       expect(content).toHaveAttribute('data-pulling');
     });
 
+    it('unlocks via the idle fallback after a rubber-band bounce at the last slide (no scrollend)', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        render(<GestureLightbox />);
+        const viewport = screen.getByTestId('slides');
+        const content = screen.getByTestId('content');
+        setupGeometry(viewport, 8);
+
+        swipeTo(viewport, 7);
+        act(() => {
+          vi.advanceTimersByTime(200);
+        });
+
+        const img = screen.getByTestId('img-7');
+        act(() => {
+          dispatchPointer(img, 'pointerdown', { clientX: 200, clientY: 200 });
+          dispatchPointer(content, 'pointermove', { clientX: 200, clientY: 240 });
+        });
+        expect(content).toHaveAttribute('data-pulling');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     function dispatchTrackpadWheel(target: Element, deltaX: number, deltaY: number, ctrlKey = false, metaKey = false) {
       const event = new WheelEvent('wheel', {
         bubbles: true,

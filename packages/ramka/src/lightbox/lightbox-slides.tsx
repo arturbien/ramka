@@ -160,7 +160,9 @@ interface LightboxSlidesEngineProps extends LightboxSlidesProps {
  * alongside a reliable `scrollend`: a trackpad swipe that turns across
  * the track stops producing `scroll` events (the cross axis is hidden) while the gesture is still down, and unlocking on
  * that quiet gap lets pull-to-dismiss start mid-swipe. `scrollend` fires when
- * the user has released and the scroller is at rest.
+ * the user has released and the scroller is at rest. Also used at the track's
+ * ends, where a rubber-band bounce fires `scroll` but no `scrollend` (its
+ * position doesn't change); the pull keeps ignoring that swipe's stream.
  */
 const SCROLL_IDLE_MS = 140;
 
@@ -586,6 +588,10 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       // no-`scrollend` engine: `scrollend` still settles immediately when it
       // does fire; the quiet-gap timer is the guaranteed release.
       const scrollendReliable = 'onscrollend' in window && !isFirefox();
+      const isAtTrackEnd = () => {
+        const position = readTrackScroll(viewport, flow);
+        return position <= 0.5 || position >= trackScrollMax(viewport, flow) - 0.5;
+      };
       const armIdleFallback = () => {
         window.clearTimeout(idleTimerRef.current);
         idleTimerRef.current = 0;
@@ -596,8 +602,14 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
         // unless a trackpad pinch aborted the swipe (`scrollend` often never
         // comes) or the last finger already lifted while locked (iOS Safari
         // can drop `scrollend` after an interrupted rubber-band bounce — see
-        // `touchLiftedWhileLockedRef`).
-        if (scrollendReliable && !pinchInterruptedRef.current && !touchLiftedWhileLockedRef.current) {
+        // `touchLiftedWhileLockedRef`), or the scroller is at a track end,
+        // where a bounce never fires `scrollend`.
+        if (
+          scrollendReliable &&
+          !pinchInterruptedRef.current &&
+          !touchLiftedWhileLockedRef.current &&
+          !isAtTrackEnd()
+        ) {
           return;
         }
         idleTimerRef.current = window.setTimeout(settle, SCROLL_IDLE_MS);
