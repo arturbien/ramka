@@ -81,7 +81,7 @@ export const generatedProps: Record<string, PropRow[]> = {
       name: "orientation",
       type: "LightboxOrientation",
       default: "'horizontal'",
-      description: "The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top to bottom (a Reels / Shorts style feed): swipes, the wheel and the Up / Down arrows move between slides, and the thumbnail strip follows the vertical scroll. Reading direction doesn't mirror a vertical track.\n\n`Lightbox.Content`'s default `pullToClose` follows it: a vertical feed closes with a sideways pull. A pull along the track only starts at the first or last slide, so a swipe is never mistaken for a pull.",
+      description: "The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top to bottom (a Reels / Shorts style feed): swipes and the wheel move between slides, and the thumbnail strip follows the vertical scroll. The arrow keys navigate on either track: Up / Down and PageUp / PageDown in index order, Left / Right mirrored under `dir=\"rtl\"` on a horizontal track only, since reading direction doesn't mirror a vertical one.\n\n`Lightbox.Content`'s default `pullToClose` follows it: a vertical feed closes with a sideways pull from any slide. A pull you add along the track (`'vertical'` or `'both'` here) only starts past the first or last slide, so a swipe is never mistaken for a pull.",
     },
     {
       name: "viewTransition",

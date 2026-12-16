@@ -1,6 +1,6 @@
 # Endless reels
 
-An infinite vertical video feed: orientation="vertical" stacks the slides in a column you swipe up and down, pullToClose="both" closes on a sideways pull from any reel, Lightbox.VirtualSlides mounts only the reels near the active one, and the next clips are fetched early so each reel is already playing as it scrolls in.
+An infinite vertical video feed: orientation="vertical" stacks the slides in a column you swipe up and down, a sideways pull closes from any reel and pullToClose="both" adds a pull down past the first, Lightbox.VirtualSlides mounts only the reels near the active one, and the next clips are fetched early so each reel is already playing as it scrolls in.
 
 ## Source
 
@@ -24,9 +24,9 @@ import { CLIPS, clipPoster, clipThumb, clipVideo, type Clip } from './clips';
  *
  * `orientation="vertical"` on `Lightbox.Root` turns the slides into a column
  * you swipe up and down; ArrowUp/Down and PageUp/PageDown step through it.
- * `pullToClose="both"`: a sideways pull closes from any reel, and a vertical
- * pull down past the first reel closes too, so swiping between reels never
- * dismisses.
+ * The default pull-to-close already follows the column, closing on a
+ * sideways pull from any reel; `pullToClose="both"` adds a pull down past the
+ * first reel. Swiping between reels never closes.
  *
  * The feed is paged like an API: the grid asks for the next page as its end
  * nears, the open viewer as the active reel gets within `LOAD_AHEAD` of the
@@ -375,12 +375,7 @@ function ReelGrid({
           }}
         >
           {reels.slice(row.index * columns, (row.index + 1) * columns).map((reel, column) => (
-            <ReelTile
-              key={reel.id}
-              reel={reel}
-              following={reels[row.index * columns + column + 1]}
-              open={open}
-            />
+            <ReelTile key={reel.id} reel={reel} following={reels[row.index * columns + column + 1]} open={open} />
           ))}
         </div>
       ))}
@@ -513,11 +508,11 @@ export default function EndlessReelsPage() {
           <code className="rounded bg-neutral-100 px-1 py-0.5 text-xs dark:bg-neutral-800">
             orientation=&quot;vertical&quot;
           </code>{' '}
-          on Root stacks the slides in a column you swipe up and down, and{' '}
+          on Root stacks the slides in a column you swipe up and down. A sideways pull closes from any reel, and{' '}
           <code className="rounded bg-neutral-100 px-1 py-0.5 text-xs dark:bg-neutral-800">
             pullToClose=&quot;both&quot;
           </code>{' '}
-          closes on a sideways pull from any reel, or on a pull down past the first one.{' '}
+          adds a pull down past the first one.{' '}
           <code className="rounded bg-neutral-100 px-1 py-0.5 text-xs dark:bg-neutral-800">Lightbox.VirtualSlides</code>{' '}
           keeps only the reels around the one you watch in the DOM, the next page loads as you near the end, and the
           reels next to the active one preload, so each one is already playing as it scrolls in. Tap a reel to pause it.
@@ -636,8 +631,14 @@ export default function EndlessReelsPage() {
             {/* iOS 26 Safari tints its status bar and address bar from the background-color
                 of a fixed element at the edge, and ignores a full-screen overlay for the top.
                 The mask hides these strips without hiding their color from Safari. */}
-            <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-50 h-3 bg-black [mask-image:linear-gradient(transparent,transparent)]" />
-            <div aria-hidden className="pointer-events-none fixed inset-x-0 bottom-0 z-50 h-3 bg-black [mask-image:linear-gradient(transparent,transparent)]" />
+            <div
+              aria-hidden
+              className="pointer-events-none fixed inset-x-0 top-0 z-50 h-3 bg-black [mask-image:linear-gradient(transparent,transparent)]"
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none fixed inset-x-0 bottom-0 z-50 h-3 bg-black [mask-image:linear-gradient(transparent,transparent)]"
+            />
           </Lightbox.Content>
         </Lightbox.Portal>
       </Lightbox.Root>
