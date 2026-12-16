@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A diagonal swipe between slides no longer starts a pull-to-close.
 - At the first or last slide, a touch during the native overscroll bounce
   rubber-bands instead of freezing the gallery.
-- A Firefox mouse wheel can no longer start a pull, even when other code reads
-  the wheel event's deltas first.
+- Firefox: a mouse wheel no longer starts a pull when another wheel listener
+  on the page reads the event's deltas before the lightbox does.
 
 ## [0.1.1] - 2026-12-05
 
