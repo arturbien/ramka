@@ -2223,6 +2223,26 @@ describe.each<TextDirection>(['ltr', 'rtl'])('Lightbox.Slides (dir=%s)', (dir) =
     expect(activeThumb()).toBe(4);
   });
 
+  it('steps PageDown / PageUp in index order and moves focus with them', () => {
+    setup({ defaultValue: 4 });
+    act(() => flushRaf());
+    const group = screen.getByTestId('thumb-group');
+
+    act(() => {
+      fireEvent.keyDown(group, { key: 'PageDown' });
+    });
+    act(() => flushRaf());
+    expect(activeThumb()).toBe(5);
+    expect(document.activeElement).toBe(screen.getByTestId('thumb-5'));
+
+    act(() => {
+      fireEvent.keyDown(group, { key: 'PageUp' });
+    });
+    act(() => flushRaf());
+    expect(activeThumb()).toBe(4);
+    expect(document.activeElement).toBe(screen.getByTestId('thumb-4'));
+  });
+
   it('clamps at both ends of the index range', () => {
     const viewport = setup({ defaultValue: 0 });
     const group = screen.getByTestId('thumb-group');
