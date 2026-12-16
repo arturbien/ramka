@@ -206,8 +206,9 @@ export default function LightboxGesturesPage() {
           while the dialog is open.
         </p>
         <p>
-          Focus is trapped in the dialog; closing restores focus to the opening Trigger. Native page pinch-zoom is
-          blocked while Content is mounted so it does not fight <code className="text-xs">Lightbox.Zoom</code>.
+          Focus is trapped in the dialog; closing restores focus to the opening Trigger, or wherever Root{' '}
+          <code className="text-xs">finalFocus</code> sends it. Native page pinch-zoom is blocked while Content is
+          mounted so it does not fight <code className="text-xs">Lightbox.Zoom</code>.
         </p>
       </DocsSection>
 
