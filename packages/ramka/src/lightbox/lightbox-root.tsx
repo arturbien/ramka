@@ -293,8 +293,8 @@ interface LightboxRootProps<Payload = unknown> {
    * (or the one that opened the lightbox).
    *
    * - `true` (default) — the default target.
-   * - `false` — don't move focus. Content has unmounted, so focus is left on
-   *   `<body>`.
+   * - `false` — don't move focus. Content is gone or hidden, so focus usually
+   *   ends up on `<body>`.
    * - `RefObject` — focus the ref's element, or the default target when it
    *   is empty.
    * - `function` — called with `{ trigger }`, the default target (or `null`
