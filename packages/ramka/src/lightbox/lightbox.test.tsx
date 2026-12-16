@@ -1239,15 +1239,15 @@ describe('Lightbox', () => {
       render(<TestLightbox finalFocus={finalFocus} />);
       const triggerFocus = vi.spyOn(screen.getByTestId('trigger-0'), 'focus');
 
-      await closeWithEscape();
+      await open();
+      expect(screen.getByTestId('content').contains(document.activeElement)).toBe(true);
+      await close();
 
       expect(triggerFocus).not.toHaveBeenCalled();
       expect(document.activeElement).toBe(document.body);
     });
 
-    it('passes trigger: null when no trigger is mounted, so the app can pick a fallback', async () => {
-      const fallback = addToBody(document.createElement('button'));
-      const finalFocus = vi.fn(({ trigger }: { trigger: HTMLElement | null }) => trigger ?? fallback);
+    const renderWithoutTrigger = async (finalFocus: React.ComponentProps<typeof LightboxRoot>['finalFocus']) => {
       render(
         <LightboxRoot defaultOpen defaultValue="0" finalFocus={finalFocus}>
           <LightboxPortal>
@@ -1262,11 +1262,25 @@ describe('Lightbox', () => {
         </LightboxRoot>,
       );
       await flushMicrotasks();
+    };
+
+    it('passes trigger: null when no trigger is mounted, so the app can pick a fallback', async () => {
+      const fallback = addToBody(document.createElement('button'));
+      const finalFocus = vi.fn(({ trigger }: { trigger: HTMLElement | null }) => trigger ?? fallback);
+      await renderWithoutTrigger(finalFocus);
 
       await close();
 
       expect(finalFocus).toHaveBeenCalledWith({ trigger: null });
       expect(document.activeElement).toBe(fallback);
+    });
+
+    it('does not move focus for a detached target when no trigger is mounted', async () => {
+      await renderWithoutTrigger(() => document.createElement('button'));
+
+      await close();
+
+      expect(document.activeElement).toBe(document.body);
     });
 
     it('focuses a ref, or the trigger while the ref is empty', async () => {
