@@ -788,6 +788,9 @@ function usePullToDismiss({
     };
 
     const handleWheel = (event: WheelEvent) => {
+      // Before any delta: Firefox reports a mouse wheel's line deltas as
+      // pixels (`deltaMode` 0) to a page that reads `deltaX`/`deltaY` first.
+      const { deltaMode } = event;
       const wheelGap = event.timeStamp - lastWheelTimeRef.current;
       lastWheelTimeRef.current = event.timeStamp;
       // A stream stays fresh until its first event that moves: some engines
@@ -802,7 +805,7 @@ function usePullToDismiss({
       }
       // Precision devices (trackpads) report pixel-mode deltas; line/page mode
       // is a classic mouse wheel — leave those alone.
-      if (event.deltaMode !== 0) return;
+      if (deltaMode !== 0) return;
       // Defer to zoom (owns the wheel when zoomed) and to an active touch pull.
       if (getZoom() > 1 || el.hasAttribute('data-zooming')) return;
       if (pointerIdRef.current !== null) return;

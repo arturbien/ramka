@@ -4724,6 +4724,39 @@ describe('Lightbox', () => {
       expect(content.dispatchEvent(trackpadWheel)).toBe(true);
     });
 
+    it('reads deltaMode before the deltas (Firefox reports pixels once deltas are read)', () => {
+      render(
+        <LightboxRoot defaultOpen>
+          <LightboxPortal>
+            <LightboxContent data-testid="content" aria-label="Wheel read order test">
+              <SlidesHost>
+                <LightboxItem index={0} itemId="0">
+                  <img src="test.jpg" alt="test" />
+                </LightboxItem>
+              </SlidesHost>
+            </LightboxContent>
+          </LightboxPortal>
+        </LightboxRoot>,
+      );
+
+      const reads: string[] = [];
+      const event = new WheelEvent('wheel', { bubbles: true, cancelable: true });
+      for (const [key, value] of [
+        ['deltaMode', 1],
+        ['deltaX', 0],
+        ['deltaY', 40],
+      ] as const) {
+        Object.defineProperty(event, key, {
+          get: () => {
+            reads.push(key);
+            return value;
+          },
+        });
+      }
+      screen.getByAltText('test').dispatchEvent(event);
+      expect(reads[0]).toBe('deltaMode');
+    });
+
     it('regular wheel scroll stays native when pull-to-dismiss is disabled', () => {
       render(
         <LightboxRoot defaultOpen>
