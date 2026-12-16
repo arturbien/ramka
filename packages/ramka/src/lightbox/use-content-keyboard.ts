@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 
-import { arrowKeyIndexDelta, type TextDirection } from './lightbox-direction';
+import { arrowKeyIndexDelta, type TrackFlow } from './lightbox-direction';
 import type { LightboxCloseOptions, NavigationSource } from './lightbox-context';
 import type { ActiveZoomControls } from './lightbox-zoom-context';
 import type { InitializedRef } from '../react-compat';
@@ -17,8 +17,8 @@ interface UseContentKeyboardOptions {
   loop: boolean;
   activeIndex: number;
   navigate: (index: number, source: NavigationSource) => void;
-  /** Reading direction — mirrors the horizontal arrow keys. */
-  dir: TextDirection;
+  /** Slides track flow — an RTL track mirrors the horizontal arrow keys. */
+  flow: TrackFlow;
   /**
    * True while a `Lightbox.Slides` user scroll/fling is in flight. Discrete
    * keyboard zoom is dropped — applying a zoom animation mid-swipe aborts
@@ -43,7 +43,7 @@ export function useContentKeyboard({
   loop,
   activeIndex,
   navigate,
-  dir,
+  flow,
   isScrollingRef,
 }: UseContentKeyboardOptions): (event: React.KeyboardEvent) => void {
   return React.useCallback(
@@ -163,12 +163,12 @@ export function useContentKeyboard({
       if (itemCount === 0) return;
 
       let nextIndex: number | null = null;
-      // Horizontal arrows follow the reading direction, so ArrowLeft advances
-      // an RTL gallery. Vertical arrows and PageUp/PageDown always follow
+      // Horizontal arrows follow the reading direction of a horizontal track,
+      // so ArrowLeft advances an RTL gallery. Vertical arrows and PageUp/PageDown always follow
       // index order — the page keys step one slide on either track, where a
       // focused vertical scroller would otherwise page natively and a
       // horizontal one ignore them.
-      const delta = arrowKeyIndexDelta(event.key, dir) || pageDelta;
+      const delta = arrowKeyIndexDelta(event.key, flow) || pageDelta;
 
       if (delta !== 0) {
         nextIndex = loop
@@ -189,6 +189,6 @@ export function useContentKeyboard({
         navigate(nextIndex, 'keyboard');
       }
     },
-    [mounted, activeIndex, itemCount, loop, navigate, setOpen, activeZoomRef, stageElementRef, isScrollingRef, dir],
+    [mounted, activeIndex, itemCount, loop, navigate, setOpen, activeZoomRef, stageElementRef, isScrollingRef, flow],
   );
 }

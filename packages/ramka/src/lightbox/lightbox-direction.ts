@@ -104,15 +104,16 @@ export function toInlineOffset(left: number, width: number, referenceWidth: numb
 
 /**
  * Index step for a navigation arrow key, or `0` for keys that don't navigate.
- * Vertical keys follow document order; horizontal keys mirror under RTL so
- * `ArrowLeft` advances an RTL carousel.
+ * Vertical keys follow document order; horizontal keys mirror on an RTL
+ * track so `ArrowLeft` advances an RTL carousel. A vertical track never
+ * mirrors, so neither do its horizontal keys.
  */
-export function arrowKeyIndexDelta(key: string, dir: TextDirection): number {
+export function arrowKeyIndexDelta(key: string, flow: TrackFlow): number {
   switch (key) {
     case 'ArrowRight':
-      return dir === 'rtl' ? -1 : 1;
+      return flow === 'rtl' ? -1 : 1;
     case 'ArrowLeft':
-      return dir === 'rtl' ? 1 : -1;
+      return flow === 'rtl' ? 1 : -1;
     case 'ArrowDown':
       return 1;
     case 'ArrowUp':

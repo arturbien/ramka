@@ -250,10 +250,10 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       pullToClose === true ? (orientation === 'vertical' ? 'horizontal' : 'vertical') : pullToClose || null;
     // Read by the pull when it locks; a ref so navigation never churns its listeners.
     const pullTrackRef = React.useRef<PullTrack | null>(null);
-    const pullFlow = trackFlow(orientation, dir);
+    const flow = trackFlow(orientation, dir);
     useLayoutEffect(() => {
-      pullTrackRef.current = { flow: pullFlow, activeIndex, itemCount, loop };
-    }, [pullFlow, activeIndex, itemCount, loop]);
+      pullTrackRef.current = { flow, activeIndex, itemCount, loop };
+    }, [flow, activeIndex, itemCount, loop]);
     // The active slide's live zoom level comes from the Root-owned bridge; the
     // callback identity is stable (reads a ref) so the pull effect never churns.
     const getZoom = React.useCallback(() => activeZoomRef.current?.getZoom() ?? 1, [activeZoomRef]);
@@ -307,7 +307,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       loop,
       activeIndex,
       navigate,
-      dir,
+      flow,
       isScrollingRef: navigationLockedRef,
     });
 

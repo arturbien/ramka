@@ -2355,6 +2355,22 @@ describe.each<TextDirection>(['ltr', 'rtl'])('Lightbox.Slides (orientation=verti
     });
     expect(activeThumb()).toBe(4);
   });
+
+  it('does not mirror the horizontal arrow keys, whatever the reading direction', () => {
+    setup({ defaultValue: 3 });
+    const content = screen.getByTestId('content');
+    act(() => {
+      fireEvent.keyDown(content, { key: 'ArrowRight' });
+    });
+    expect(activeThumb()).toBe(4);
+    act(() => {
+      fireEvent.keyDown(content, { key: 'ArrowLeft' });
+    });
+    act(() => {
+      fireEvent.keyDown(content, { key: 'ArrowLeft' });
+    });
+    expect(activeThumb()).toBe(2);
+  });
 });
 
 describe('Lightbox.Slides (orientation=horizontal)', () => {
