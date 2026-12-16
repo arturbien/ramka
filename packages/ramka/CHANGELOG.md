@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Vertical galleries for reels- and TikTok-style feeds:
+  `Lightbox.Root orientation="vertical"` stacks the slides in a column.
+  `Lightbox.Slides`, `Lightbox.VirtualSlides`, the server-rendered first paint
+  and the thumbnail strip all follow it, and `Lightbox.Content` publishes
+  `data-orientation`.
+- `pullToClose` on `Lightbox.Content` also takes `"vertical"`, `"horizontal"`
+  or `"both"` (the new `LightboxPullAxis` type). The default, `true`, pulls
+  across the slides track: down or up in a horizontal gallery, sideways in a
+  vertical feed. A pull along the track only starts as overscroll past the
+  first or last slide, never with `loop`.
+- PageUp and PageDown step through the slides, and move focus in the
+  thumbnail strip.
+
+### Fixed
+
+- A diagonal swipe between slides no longer starts a pull-to-close.
+- At the first or last slide, a touch during the native overscroll bounce
+  rubber-bands instead of freezing the gallery.
+- A Firefox mouse wheel can no longer start a pull, even when other code reads
+  the wheel event's deltas first.
+
 ## [0.1.1] - 2026-12-05
 
 ### Fixed
