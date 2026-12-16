@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first or last slide, never with `loop`.
 - PageUp and PageDown step through the slides, and move focus in the
   thumbnail strip.
+- `finalFocus` on `Lightbox.Root` chooses where focus goes when the lightbox
+  closes, like Base UI's Dialog `finalFocus`: `false` to leave it alone, a ref,
+  or a function that gets `{ trigger }` (the default target) and returns an
+  element, `true` or `null` for the default, or `false` / `undefined` for
+  none. For example, return the editor a trigger chip sits in. Thanks
+  [@astronautfa](https://github.com/astronautfa) (#138).
 
 ### Fixed
 
