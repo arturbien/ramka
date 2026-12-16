@@ -386,15 +386,16 @@ function pickTriggerRegistration(
 
 /**
  * Applies `finalFocus` to the default return-focus target. `null` means leave
- * focus where it is.
+ * focus where it is. A target no longer in the document falls back to the
+ * default, since focusing it would leave focus on `<body>`.
  */
 function resolveFinalFocus(finalFocus: LightboxFinalFocus, trigger: HTMLElement | null): HTMLElement | null {
   if (finalFocus === true) return trigger;
   if (finalFocus === false) return null;
-  if (typeof finalFocus !== 'function') return finalFocus.current ?? trigger;
-  const target = finalFocus({ trigger });
+  const target = typeof finalFocus === 'function' ? finalFocus({ trigger }) : (finalFocus.current ?? true);
   if (target === true || target === null) return trigger;
-  return target || null;
+  if (!target) return null;
+  return target.isConnected ? target : trigger;
 }
 
 function LightboxRoot<Payload = unknown>(props: LightboxRootProps<Payload>) {

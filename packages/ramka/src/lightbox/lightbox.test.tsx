@@ -1244,6 +1244,20 @@ describe('Lightbox', () => {
       expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
       target.remove();
     });
+
+    it('falls back to the trigger when the target is no longer in the document', async () => {
+      const detached = document.createElement('button');
+      const { unmount } = render(<TestLightbox finalFocus={() => detached} />);
+
+      await closeWithEscape();
+      expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
+      unmount();
+
+      render(<TestLightbox finalFocus={{ current: detached }} />);
+
+      await closeWithEscape();
+      expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
+    });
   });
 
   describe('focus containment', () => {
