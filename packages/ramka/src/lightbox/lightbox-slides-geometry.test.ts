@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   measureSlidesGeometry,
-  slideIndexFromInlinePosition,
-  slideInlinePositionForIndex,
+  slideIndexFromTrackPosition,
+  slideTrackPositionForIndex,
   slidesGeometryEqual,
   slidesGeometryIsUniform,
   slidesScrollProgressAt,
@@ -57,8 +57,7 @@ function trackFor(
   widths: number[],
   gap = 0,
 ): { slides: { offsetLeft: number; offsetWidth: number }[]; scrollWidth: number } {
-  const scrollWidth =
-    widths.reduce((total, w) => total + w, 0) + gap * Math.max(0, widths.length - 1);
+  const scrollWidth = widths.reduce((total, w) => total + w, 0) + gap * Math.max(0, widths.length - 1);
   let cursor = dir === 'rtl' ? clientWidth : 0;
   const slides = widths.map((offsetWidth) => {
     if (dir === 'rtl') cursor -= offsetWidth;
@@ -92,21 +91,21 @@ describe.each<TextDirection>(['ltr', 'rtl'])('measureSlidesGeometry (%s)', (dir)
       1040 + 150 - 500, // 690
     ]);
     expect(slidesGeometryIsUniform(g)).toBe(false);
-    expect(slideInlinePositionForIndex(1, g)).toBe(220);
-    expect(slideIndexFromInlinePosition(220, g)).toBe(1);
-    expect(slideIndexFromInlinePosition(300, g)).toBe(1);
-    expect(slideIndexFromInlinePosition(700, g)).toBe(2);
+    expect(slideTrackPositionForIndex(1, g)).toBe(220);
+    expect(slideIndexFromTrackPosition(220, g)).toBe(1);
+    expect(slideIndexFromTrackPosition(300, g)).toBe(1);
+    expect(slideIndexFromTrackPosition(700, g)).toBe(2);
   });
 
   it('maps inline positions to indices in index order', () => {
     const { slides, scrollWidth } = trackFor(dir, 1000, [1000, 1000, 1000]);
     const viewport = mockViewport(1000, slides, 0, scrollWidth);
     const g = measureSlidesGeometry(viewport, dir);
-    expect(slideIndexFromInlinePosition(0, g)).toBe(0);
-    expect(slideIndexFromInlinePosition(1000, g)).toBe(1);
-    expect(slideIndexFromInlinePosition(2000, g)).toBe(2);
-    expect(slideInlinePositionForIndex(0, g)).toBe(0);
-    expect(slideInlinePositionForIndex(2, g)).toBe(2000);
+    expect(slideIndexFromTrackPosition(0, g)).toBe(0);
+    expect(slideIndexFromTrackPosition(1000, g)).toBe(1);
+    expect(slideIndexFromTrackPosition(2000, g)).toBe(2);
+    expect(slideTrackPositionForIndex(0, g)).toBe(0);
+    expect(slideTrackPositionForIndex(2, g)).toBe(2000);
   });
 });
 
@@ -130,18 +129,68 @@ describe('measureSlidesGeometry (ltr)', () => {
     expect(g.offsets).toEqual([0, 468, 936]);
     expect(g.base).toBe(0);
     expect(g.step).toBe(468);
-    expect(slideIndexFromInlinePosition(0, g)).toBe(0);
-    expect(slideIndexFromInlinePosition(200, g)).toBe(0);
-    expect(slideIndexFromInlinePosition(468, g)).toBe(1);
-    expect(slideIndexFromInlinePosition(936, g)).toBe(2);
+    expect(slideIndexFromTrackPosition(0, g)).toBe(0);
+    expect(slideIndexFromTrackPosition(200, g)).toBe(0);
+    expect(slideIndexFromTrackPosition(468, g)).toBe(1);
+    expect(slideIndexFromTrackPosition(936, g)).toBe(2);
   });
 
   it('defaults to ltr when no direction is passed', () => {
     const { slides, scrollWidth } = trackFor('ltr', 1000, [1000, 1000]);
     const viewport = mockViewport(1000, slides, 0, scrollWidth);
-    expect(measureSlidesGeometry(viewport).offsets).toEqual(
-      measureSlidesGeometry(viewport, 'ltr').offsets,
-    );
+    expect(measureSlidesGeometry(viewport).offsets).toEqual(measureSlidesGeometry(viewport, 'ltr').offsets);
+  });
+});
+
+/**
+ * A vertical track. With `inset`, the slides' `offsetParent` is an ancestor
+ * the scroller sits `inset` px below, so every `offsetTop` includes it.
+ */
+function mockVerticalViewport(
+  clientHeight: number,
+  heights: number[],
+  { gap = 0, inset }: { gap?: number; inset?: number } = {},
+): HTMLElement {
+  const viewport = document.createElement('div');
+  const parent = inset === undefined ? viewport : document.createElement('div');
+  // A vertical track's width is irrelevant; a wide box proves it's ignored.
+  Object.defineProperty(viewport, 'clientWidth', { value: 1234 });
+  Object.defineProperty(viewport, 'clientHeight', { value: clientHeight });
+  Object.defineProperty(viewport, 'offsetTop', { value: inset ?? 0 });
+  if (inset !== undefined) Object.defineProperty(viewport, 'offsetParent', { value: parent });
+  let cursor = inset ?? 0;
+  for (const offsetHeight of heights) {
+    const el = document.createElement('div');
+    el.setAttribute('data-ramka-slide', '');
+    Object.defineProperty(el, 'offsetTop', { value: cursor });
+    Object.defineProperty(el, 'offsetHeight', { value: offsetHeight });
+    Object.defineProperty(el, 'offsetLeft', { value: 0 });
+    Object.defineProperty(el, 'offsetWidth', { value: 1234 });
+    Object.defineProperty(el, 'offsetParent', { value: parent });
+    viewport.appendChild(el);
+    cursor += offsetHeight + gap;
+  }
+  return viewport;
+}
+
+describe('measureSlidesGeometry (ttb)', () => {
+  it('measures uniform full-height slides along the block axis', () => {
+    const g = measureSlidesGeometry(mockVerticalViewport(800, [800, 800, 800]), 'ttb');
+    expect(g.offsets).toEqual([0, 800, 1600]);
+    expect(g.step).toBe(800);
+    expect(slideIndexFromTrackPosition(1600, g)).toBe(2);
+  });
+
+  it('measures variable-height slides with gap', () => {
+    const g = measureSlidesGeometry(mockVerticalViewport(1000, [400, 600, 300], { gap: 20 }), 'ttb');
+    expect(g.offsets).toEqual([0 + 200 - 500, 420 + 300 - 500, 1040 + 150 - 500]);
+    expect(slidesGeometryIsUniform(g)).toBe(false);
+    expect(slideTrackPositionForIndex(1, g)).toBe(220);
+  });
+
+  it('subtracts the scroller inset when offsetParent is outside the viewport', () => {
+    const viewport = mockVerticalViewport(500, [500, 500], { inset: 120 });
+    expect(measureSlidesGeometry(viewport, 'ttb').offsets).toEqual([0, 500]);
   });
 });
 
@@ -157,9 +206,7 @@ describe('slidesGeometryEqual', () => {
   });
 
   it('is false when the slide count changed', () => {
-    expect(
-      slidesGeometryEqual(geometry, { offsets: [0, 100], base: 0, step: 100, count: 2 }),
-    ).toBe(false);
+    expect(slidesGeometryEqual(geometry, { offsets: [0, 100], base: 0, step: 100, count: 2 })).toBe(false);
   });
 });
 

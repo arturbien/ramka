@@ -327,8 +327,8 @@ export function LightboxGallery({
   thumbnails?: 'desktop' | 'always' | 'never';
   /** Desktop ZoomIn/ZoomOut toolbar buttons (default true). Off for video etc. */
   zoomControls?: boolean;
-  /** Pass `false` when content owns vertical drag (maps, orbit, …). @default true */
-  pullToClose?: boolean;
+  /** Pass `false` when content owns drags (maps, orbit, …). @default true */
+  pullToClose?: Lightbox.LightboxPullToClose;
   backdrop?: 'scrim' | 'solid';
   slidesLayout?: 'bleed' | 'snug';
   layoutToggle?: boolean;

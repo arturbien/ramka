@@ -17,10 +17,21 @@ import { LightboxSlides } from './lightbox-slides';
 import { LightboxTrigger } from './lightbox-trigger';
 import { REACT_SUPPORTS_STYLE_HOISTING } from './react-style-hoisting';
 
-function renderOpenGallery(options: { ssrSlideShift?: boolean; dir?: 'ltr' | 'rtl'; activeIndex?: number }): string {
-  const { ssrSlideShift, dir, activeIndex = 2 } = options;
+function renderOpenGallery(options: {
+  ssrSlideShift?: boolean;
+  dir?: 'ltr' | 'rtl';
+  orientation?: 'horizontal' | 'vertical';
+  activeIndex?: number;
+}): string {
+  const { ssrSlideShift, dir, orientation, activeIndex = 2 } = options;
   return renderToString(
-    <LightboxRoot defaultOpen defaultValue={String(activeIndex)} itemIds={['0', '1', '2', '3']} dir={dir}>
+    <LightboxRoot
+      defaultOpen
+      defaultValue={String(activeIndex)}
+      itemIds={['0', '1', '2', '3']}
+      dir={dir}
+      orientation={orientation}
+    >
       <LightboxTrigger itemId="0">open</LightboxTrigger>
       <LightboxPortal container={null}>
         <LightboxContent aria-label="viewer">
@@ -76,6 +87,19 @@ describe('LightboxSlides server rendering (SSR-open pages)', () => {
   it('ssrSlideShift flips the sign under RTL', () => {
     const html = renderOpenGallery({ ssrSlideShift: true, dir: 'rtl' });
     expect(tagAttrs(html, 'data-ramka-slides')).toContain('--lightbox-ssr-shift-sign:1');
+  });
+
+  it('ssrSlideShift on a vertical track shifts up whatever the reading direction', () => {
+    const html = renderOpenGallery({ ssrSlideShift: true, dir: 'rtl', orientation: 'vertical' });
+    const scrollport = tagAttrs(html, 'data-ramka-slides');
+    expect(scrollport).toContain('data-orientation="vertical"');
+    expect(scrollport).toContain('--lightbox-ssr-shift-sign:-1');
+    expect(scrollport).toContain('overflow-y:clip');
+    if (REACT_SUPPORTS_STYLE_HOISTING) {
+      expect(html).toContain(
+        '[data-ssr-shift][data-orientation="vertical"] [data-ramka-slide]{transform:translateY(calc(',
+      );
+    }
   });
 
   // React 19+ only: under 18 the hoistable never renders (version gate in

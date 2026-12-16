@@ -65,6 +65,8 @@ export enum LightboxContentDataAttributes {
   zooming = 'data-zooming',
   /** Present when content zoom is greater than 1× (held through zoom-out animation). */
   zoomed = 'data-zoomed',
+  /** `horizontal` or `vertical`, from Root `orientation`. For styling chrome (Prev/Next, counters) along the track. */
+  orientation = 'data-orientation',
 }
 
 export enum LightboxBackdropDataAttributes {
@@ -120,14 +122,14 @@ export enum LightboxSlidesDataAttributes {
   activeIndex = 'data-active-index',
   /** `forward` or `backward`. */
   direction = 'data-direction',
-  /** Always `horizontal`. */
+  /** `horizontal` or `vertical`, from Root `orientation`. */
   orientation = 'data-orientation',
   /**
    * Present while the `ssrSlideShift` transform stand-in is applied: from the
    * server render of an open lightbox until the mount layout effect swaps the
    * real scroll offset in (same commit — the swap never paints). While set,
    * every slide is translated so the active one occupies the scrollport at
-   * scroll offset 0, and the scrollport's `overflow-x` is frozen so a
+   * scroll offset 0, and the scrollport's overflow is frozen so a
    * pre-hydration swipe can't reveal the empty positions the translated
    * slides vacated.
    */

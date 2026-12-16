@@ -14,8 +14,7 @@ interface LightboxThumbnailGroupState extends Record<string, unknown> {
   focusWithin: boolean;
 }
 
-interface LightboxThumbnailGroupProps
-  extends useRender.ComponentProps<'div', LightboxThumbnailGroupState> {}
+interface LightboxThumbnailGroupProps extends useRender.ComponentProps<'div', LightboxThumbnailGroupState> {}
 
 const thumbnailGroupStateAttributesMapping = {
   focusWithin: (value: unknown) => (value ? { 'data-focus-within': '' } : null),
@@ -29,15 +28,8 @@ const thumbnailGroupStateAttributesMapping = {
 const LightboxThumbnailGroup = React.forwardRef<HTMLDivElement, LightboxThumbnailGroupProps>(
   function LightboxThumbnailGroup(props, forwardedRef) {
     const { render, ...elementProps } = props;
-    const {
-      activeIndex,
-      setActiveIndex,
-      navigationLockedRef,
-      itemCount,
-      loop,
-      registerTablist,
-      dir,
-    } = useLightboxContext();
+    const { activeIndex, setActiveIndex, navigationLockedRef, itemCount, loop, registerTablist, dir } =
+      useLightboxContext();
     const thumbnailStrip = useLightboxThumbnailStripContextOptional();
 
     const [focusWithin, setFocusWithin] = React.useState(false);
@@ -51,10 +43,7 @@ const LightboxThumbnailGroup = React.forwardRef<HTMLDivElement, LightboxThumbnai
 
     const getThumb = React.useCallback((index: number) => thumbsRef.current.get(index) ?? null, []);
 
-    const groupContext = React.useMemo(
-      () => ({ registerThumb, getThumb }),
-      [registerThumb, getThumb],
-    );
+    const groupContext = React.useMemo(() => ({ registerThumb, getThumb }), [registerThumb, getThumb]);
 
     // Announce this tablist so `Lightbox.Item`s adopt `tabpanel` semantics and
     // associate with their controlling tab (the APG "tabbed carousel" variant).
@@ -63,9 +52,11 @@ const LightboxThumbnailGroup = React.forwardRef<HTMLDivElement, LightboxThumbnai
     const handleKeyDown = React.useCallback(
       (event: React.KeyboardEvent<HTMLDivElement>) => {
         let nextIndex: number | null = null;
-        // Same mapping as Content's handler (shared helper) so the tablist and
-        // the stage can never disagree about which key advances.
-        const delta = arrowKeyIndexDelta(event.key, dir);
+        // The thumbnails are a row in the reading direction even beside a
+        // vertical track, so their horizontal arrows always mirror under RTL.
+        // PageUp/PageDown step in index order, as in Content.
+        const pageDelta = event.key === 'PageDown' ? 1 : event.key === 'PageUp' ? -1 : 0;
+        const delta = arrowKeyIndexDelta(event.key, dir) || pageDelta;
 
         if (delta !== 0) {
           nextIndex = loop
@@ -105,16 +96,7 @@ const LightboxThumbnailGroup = React.forwardRef<HTMLDivElement, LightboxThumbnai
         // default focus scroll would pan.
         getThumb(nextIndex)?.focus({ preventScroll: !!thumbnailStrip });
       },
-      [
-        activeIndex,
-        itemCount,
-        loop,
-        navigationLockedRef,
-        setActiveIndex,
-        getThumb,
-        thumbnailStrip,
-        dir,
-      ],
+      [activeIndex, itemCount, loop, navigationLockedRef, setActiveIndex, getThumb, thumbnailStrip, dir],
     );
 
     const state = React.useMemo<LightboxThumbnailGroupState>(() => ({ focusWithin }), [focusWithin]);

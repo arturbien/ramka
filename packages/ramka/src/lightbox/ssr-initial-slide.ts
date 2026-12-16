@@ -61,6 +61,13 @@ import { LightboxSlidesCssVars } from './lightbox-css-vars';
 /** `href` of the hoistable `<style>` rendered by Slides (React dedupes). */
 const SSR_INITIAL_SLIDE_HREF = 'ramka-ssr-initial-slide';
 
+const SSR_SHIFT_DISTANCE =
+  `calc(` +
+  `var(${LightboxSlidesCssVars.ssrIndex},0) * ` +
+  `var(${LightboxSlidesCssVars.ssrShiftSign},-1) * ` +
+  `(100% + var(${LightboxSlidesCssVars.ssrSlideGap},0px))` +
+  `)`;
+
 const SSR_INITIAL_SLIDE_CSS =
   // Strategy 1: browser-computed initial scroll to the active item.
   `[${LightboxItemDataAttributes.ssrActive}]{scroll-initial-target:nearest;}` +
@@ -69,11 +76,13 @@ const SSR_INITIAL_SLIDE_CSS =
   `[${LightboxItemDataAttributes.ssrActive}]{scroll-initial-target:none;}` +
   // Strategy 2: the transform shift (scrollport-wide slides only).
   `[${LightboxSlidesDataAttributes.ssrShift}] [${LightboxSlideDataAttributes.slide}]{` +
-  `transform:translateX(calc(` +
-  `var(${LightboxSlidesCssVars.ssrIndex},0) * ` +
-  `var(${LightboxSlidesCssVars.ssrShiftSign},-1) * ` +
-  `(100% + var(${LightboxSlidesCssVars.ssrSlideGap},0px))` +
-  `));` +
+  `transform:translateX(${SSR_SHIFT_DISTANCE});` +
+  `}` +
+  // A vertical track shifts along the block axis; percentages resolve against
+  // the slide's own height there.
+  `[${LightboxSlidesDataAttributes.ssrShift}][${LightboxSlidesDataAttributes.orientation}="vertical"] ` +
+  `[${LightboxSlideDataAttributes.slide}]{` +
+  `transform:translateY(${SSR_SHIFT_DISTANCE});` +
   `}`;
 
 export { SSR_INITIAL_SLIDE_CSS, SSR_INITIAL_SLIDE_HREF };

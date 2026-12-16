@@ -4,11 +4,12 @@ import { vi } from 'vitest';
 
 import { LightboxSlide } from './lightbox-slide';
 import { LightboxSlides } from './lightbox-slides';
-import type { TextDirection } from './lightbox-direction';
+import type { TextDirection, TrackFlow } from './lightbox-direction';
 
 /**
  * jsdom has no layout engine, no ResizeObserver callbacks, and no scroll
- * animation. Slides reads offsetLeft/offsetWidth/clientWidth, observes
+ * animation. Slides reads offsetLeft/offsetWidth/clientWidth (or the
+ * top/height equivalents on a vertical track), observes
  * resizes, and uses rAF — tests stub all three. Scroll settling is driven
  * by an explicit `scrollend`.
  */
@@ -59,29 +60,35 @@ export function flushResizeObservers() {
  * flex row packs slide 0 against the right edge of the client box and overflows
  * *leftward*, so with full-bleed slides slide 0 sits at 0 and slide `i` at
  * `-i * WIDTH`, with `scrollLeft` running `[-(count − 1) * WIDTH, 0]`. LTR is
- * slide `i` at `i * WIDTH` with `scrollLeft` in `[0, …]`.
+ * slide `i` at `i * WIDTH` with `scrollLeft` in `[0, …]`. A vertical (`ttb`)
+ * track stacks slide `i` at `offsetTop = i * WIDTH` (so `WIDTH` is each slide's
+ * height there) with `scrollTop` in `[0, …]`.
  */
 export function applySlideGeometry(
   viewport: HTMLElement,
   count: number,
   width = SLIDE_TEST_WIDTH,
-  dir: TextDirection = 'ltr',
+  flow: TrackFlow = 'ltr',
 ) {
-  let scrollLeft = 0;
-  Object.defineProperty(viewport, 'clientWidth', { configurable: true, get: () => width });
-  Object.defineProperty(viewport, 'scrollWidth', { configurable: true, get: () => width * count });
-  Object.defineProperty(viewport, 'scrollLeft', {
+  const vertical = flow === 'ttb';
+  let scroll = 0;
+  Object.defineProperty(viewport, vertical ? 'clientHeight' : 'clientWidth', { configurable: true, get: () => width });
+  Object.defineProperty(viewport, vertical ? 'scrollHeight' : 'scrollWidth', {
     configurable: true,
-    get: () => scrollLeft,
+    get: () => width * count,
+  });
+  Object.defineProperty(viewport, vertical ? 'scrollTop' : 'scrollLeft', {
+    configurable: true,
+    get: () => scroll,
     set: (v: number) => {
-      scrollLeft = v;
+      scroll = v;
     },
   });
   const slides = viewport.querySelectorAll<HTMLElement>('[data-ramka-slide]');
   slides.forEach((slide, i) => {
-    const offsetLeft = (dir === 'rtl' ? -i : i) * width;
-    Object.defineProperty(slide, 'offsetLeft', { configurable: true, get: () => offsetLeft });
-    Object.defineProperty(slide, 'offsetWidth', { configurable: true, get: () => width });
+    const offset = (flow === 'rtl' ? -i : i) * width;
+    Object.defineProperty(slide, vertical ? 'offsetTop' : 'offsetLeft', { configurable: true, get: () => offset });
+    Object.defineProperty(slide, vertical ? 'offsetHeight' : 'offsetWidth', { configurable: true, get: () => width });
   });
 }
 
@@ -89,25 +96,16 @@ export function fireResizeObservers() {
   roInstances.forEach((o) => o.cb([], o as unknown as ResizeObserver));
 }
 
-export function setupGeometry(
-  viewport: HTMLElement,
-  count: number,
-  width = SLIDE_TEST_WIDTH,
-  dir: TextDirection = 'ltr',
-) {
-  applySlideGeometry(viewport, count, width, dir);
+export function setupGeometry(viewport: HTMLElement, count: number, width = SLIDE_TEST_WIDTH, flow: TrackFlow = 'ltr') {
+  applySlideGeometry(viewport, count, width, flow);
   flushResizeObservers();
 }
 
 /** Move the viewport and dispatch a scroll (as a physical swipe would). */
-export function swipeTo(
-  viewport: HTMLElement,
-  index: number,
-  width = SLIDE_TEST_WIDTH,
-  dir: TextDirection = 'ltr',
-) {
+export function swipeTo(viewport: HTMLElement, index: number, width = SLIDE_TEST_WIDTH, flow: TrackFlow = 'ltr') {
   act(() => {
-    viewport.scrollLeft = inlineToPhysicalScroll(index * width, dir);
+    if (flow === 'ttb') viewport.scrollTop = index * width;
+    else viewport.scrollLeft = inlineToPhysicalScroll(index * width, flow);
     fireEvent.scroll(viewport);
     flushRaf();
   });
