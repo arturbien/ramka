@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
 - Vertical galleries for reels- and TikTok-style feeds:
@@ -349,7 +351,8 @@ Initial public release. The API is early (`0.0.x`) and may still change.
 - Dual license: GPL-3.0-only, or a paid proprietary license ([ramka.dev/license](https://ramka.dev/license)). Declare the one in use on `Lightbox.Root` with `license="gpl"` or `license="commercial"`.
 - CycloneDX SBOM shipped as `sbom.cdx.json`. Releases are published from GitHub Actions with npm provenance.
 
-[Unreleased]: https://github.com/arturbien/ramka/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/arturbien/ramka/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/arturbien/ramka/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/arturbien/ramka/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/arturbien/ramka/compare/v0.0.2...v0.1.0
 [0.0.2]: https://github.com/arturbien/ramka/compare/v0.0.1...v0.0.2
