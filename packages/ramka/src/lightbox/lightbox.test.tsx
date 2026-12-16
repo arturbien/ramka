@@ -1176,25 +1176,42 @@ describe('Lightbox', () => {
   });
 
   describe('finalFocus', () => {
-    const closeWithEscape = async () => {
+    let added: HTMLElement[] = [];
+    const addToBody = <T extends HTMLElement>(el: T): T => {
+      document.body.append(el);
+      added.push(el);
+      return el;
+    };
+    afterEach(() => {
+      for (const el of added) el.remove();
+      added = [];
+    });
+
+    const open = async () => {
       fireEvent.click(screen.getByTestId('trigger-0'));
       await flushMicrotasks();
+    };
+    const close = async () => {
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
       await act(async () => {
         await new Promise((r) => requestAnimationFrame(() => r(null)));
       });
     };
+    const closeWithEscape = async () => {
+      await open();
+      await close();
+    };
 
     it('focuses the element a function returns, given the default trigger', async () => {
-      const editor = document.createElement('div');
+      const editor = addToBody(document.createElement('div'));
       editor.tabIndex = -1;
-      document.body.append(editor);
       const focusSpy = vi.spyOn(editor, 'focus');
       const finalFocus = vi.fn(() => editor);
       render(<TestLightbox finalFocus={finalFocus} />);
 
       await closeWithEscape();
 
+      expect(finalFocus).toHaveBeenCalledTimes(1);
       expect(finalFocus).toHaveBeenCalledWith({ trigger: screen.getByTestId('trigger-0') });
       expect(document.activeElement).toBe(editor);
       // The keyboard close still asks for a focus ring, on the element that got focus.
@@ -1202,37 +1219,72 @@ describe('Lightbox', () => {
         preventScroll: true,
         focusVisible: true,
       });
-      editor.remove();
     });
 
-    it('falls back to the trigger when a function returns true or null', async () => {
-      render(<TestLightbox finalFocus={() => null} />);
+    it.each([
+      ['true', true],
+      ['null', null],
+    ] as const)('falls back to the trigger when a function returns %s', async (_, result) => {
+      render(<TestLightbox finalFocus={() => result} />);
 
       await closeWithEscape();
 
       expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
     });
 
-    it('leaves focus alone for false, or a function returning undefined', async () => {
-      const { unmount } = render(<TestLightbox finalFocus={false} />);
+    it.each([
+      ['false', false],
+      ['a function returning undefined', () => undefined],
+    ] as const)('leaves focus alone for %s', async (_, finalFocus) => {
+      render(<TestLightbox finalFocus={finalFocus} />);
       const triggerFocus = vi.spyOn(screen.getByTestId('trigger-0'), 'focus');
 
-      await closeWithEscape();
+      await open();
+      expect(screen.getByTestId('content').contains(document.activeElement)).toBe(true);
+      await close();
 
       expect(triggerFocus).not.toHaveBeenCalled();
-      unmount();
+      expect(document.activeElement).toBe(document.body);
+    });
 
-      render(<TestLightbox finalFocus={() => undefined} />);
-      const nextTriggerFocus = vi.spyOn(screen.getByTestId('trigger-0'), 'focus');
+    const renderWithoutTrigger = async (finalFocus: React.ComponentProps<typeof LightboxRoot>['finalFocus']) => {
+      render(
+        <LightboxRoot defaultOpen defaultValue="0" finalFocus={finalFocus}>
+          <LightboxPortal>
+            <LightboxContent data-testid="content" aria-label="No trigger">
+              <SlidesHost>
+                <LightboxItem index={0} itemId="0">
+                  <img src="a.jpg" alt="a" />
+                </LightboxItem>
+              </SlidesHost>
+            </LightboxContent>
+          </LightboxPortal>
+        </LightboxRoot>,
+      );
+      await flushMicrotasks();
+    };
 
-      await closeWithEscape();
+    it('passes trigger: null when no trigger is mounted, so the app can pick a fallback', async () => {
+      const fallback = addToBody(document.createElement('button'));
+      const finalFocus = vi.fn(({ trigger }: { trigger: HTMLElement | null }) => trigger ?? fallback);
+      await renderWithoutTrigger(finalFocus);
 
-      expect(nextTriggerFocus).not.toHaveBeenCalled();
+      await close();
+
+      expect(finalFocus).toHaveBeenCalledWith({ trigger: null });
+      expect(document.activeElement).toBe(fallback);
+    });
+
+    it('does not move focus for a detached target when no trigger is mounted', async () => {
+      await renderWithoutTrigger(() => document.createElement('button'));
+
+      await close();
+
+      expect(document.activeElement).toBe(document.body);
     });
 
     it('focuses a ref, or the trigger while the ref is empty', async () => {
-      const target = document.createElement('button');
-      document.body.append(target);
+      const target = addToBody(document.createElement('button'));
       const ref = { current: target as HTMLElement | null };
       render(<TestLightbox finalFocus={ref} />);
 
@@ -1242,7 +1294,20 @@ describe('Lightbox', () => {
       ref.current = null;
       await closeWithEscape();
       expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
-      target.remove();
+    });
+
+    it('falls back to the trigger when the target is no longer in the document', async () => {
+      const detached = document.createElement('button');
+      const { unmount } = render(<TestLightbox finalFocus={() => detached} />);
+
+      await closeWithEscape();
+      expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
+      unmount();
+
+      render(<TestLightbox finalFocus={{ current: detached }} />);
+
+      await closeWithEscape();
+      expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
     });
   });
 
