@@ -288,21 +288,25 @@ interface LightboxRootProps<Payload = unknown> {
    */
   onBeforeClose?: LightboxBeforeClose;
   /**
-   * Where focus goes once the lightbox has closed, as Base UI's Dialog
+   * Where focus goes once the lightbox has closed, like Base UI's Dialog
    * `finalFocus`. By default it returns to the trigger the close landed on
    * (or the one that opened the lightbox).
    *
    * - `true` (default) — the default target.
-   * - `false` — leave focus where it is.
+   * - `false` — don't move focus. Content has unmounted, so focus is left on
+   *   `<body>`.
    * - `RefObject` — focus the ref's element, or the default target when it
    *   is empty.
    * - `function` — called with `{ trigger }`, the default target (or `null`
    *   when no trigger is mounted). Return an element to focus it, `true` or
-   *   `null` for the default target, or `false` / `undefined` to leave focus
-   *   where it is.
+   *   `null` for the default target, or `false` / `undefined` to not move
+   *   focus.
    *
-   * The keyboard-or-pointer focus-ring hint applies to whichever element
-   * receives focus.
+   * An element no longer in the document falls back to the default target.
+   * Unlike Base UI, the function gets the default target rather than how the
+   * close happened, and the element itself is focused, not its first tabbable
+   * descendant — return something focusable. The keyboard-or-pointer
+   * focus-ring hint applies to whichever element receives focus.
    * @default true
    */
   finalFocus?: LightboxFinalFocus;
