@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `Lightbox.Slides` re-measures when a slide changes size while the viewport
+  keeps its own, so the active item, counter, captions and thumbnails no longer
+  drift from the centered slide.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

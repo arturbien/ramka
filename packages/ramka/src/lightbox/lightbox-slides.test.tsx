@@ -398,6 +398,68 @@ describe('Lightbox.Slides', () => {
     },
   );
 
+  // Content-sized slides can change width (an image reporting its size) while
+  // the viewport keeps its own.
+  const growFirstSlide = (viewport: HTMLElement) => {
+    Object.defineProperty(viewport, 'scrollWidth', { configurable: true, get: () => 9 * WIDTH });
+    viewport.querySelectorAll<HTMLElement>('[data-ramka-slide]').forEach((slide, i) => {
+      Object.defineProperty(slide, 'offsetLeft', { configurable: true, get: () => (i === 0 ? 0 : (i + 1) * WIDTH) });
+      Object.defineProperty(slide, 'offsetWidth', { configurable: true, get: () => (i === 0 ? 2 : 1) * WIDTH });
+    });
+  };
+
+  it('observes each slide for size changes', () => {
+    const observe = vi.spyOn(window.ResizeObserver.prototype, 'observe');
+    render(<SlidesLightbox />);
+    const viewport = screen.getByTestId('slides');
+
+    for (const slide of viewport.querySelectorAll('[data-ramka-slide]')) {
+      expect(observe).toHaveBeenCalledWith(slide, { box: 'border-box' });
+    }
+  });
+
+  it.each(['ResizeObserver', 'scroll'] as const)(
+    'keeps the active index when a slide changes width and the %s reports it',
+    (source) => {
+      render(<SlidesLightbox />);
+      const viewport = screen.getByTestId('slides');
+      setupGeometry(viewport, 8);
+
+      // The browser re-centres slide 0 at 50px, which the old geometry reads
+      // as slide 1.
+      growFirstSlide(viewport);
+      act(() => {
+        viewport.scrollLeft = WIDTH / 2;
+        if (source === 'scroll') {
+          fireEvent.scroll(viewport);
+          flushRaf();
+          fireEvent(viewport, new Event('scrollend'));
+        }
+      });
+      flushResizeObservers();
+
+      expect(activeThumb()).toBe(0);
+      expect(viewport.scrollLeft).toBe(WIDTH / 2);
+    },
+  );
+
+  it('does not interrupt a user scroll when a slide changes width', () => {
+    render(<SlidesLightbox />);
+    const viewport = screen.getByTestId('slides');
+    setupGeometry(viewport, 8);
+    swipeTo(viewport, 3);
+
+    growFirstSlide(viewport);
+    viewport.scrollLeft = 3.8 * WIDTH;
+    flushResizeObservers();
+    expect(viewport.scrollLeft).toBe(3.8 * WIDTH);
+
+    // The swipe comes to rest on slide 3's new offset.
+    viewport.scrollLeft = 4 * WIDTH;
+    endScroll(viewport);
+    expect(activeThumb()).toBe(3);
+  });
+
   it('keeps the user-scroll lock when a resize leaves the slide geometry unchanged', () => {
     render(<SlidesLightbox />);
     const viewport = screen.getByTestId('slides');
