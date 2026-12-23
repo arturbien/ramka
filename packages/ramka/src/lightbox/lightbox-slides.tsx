@@ -245,12 +245,13 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
      */
     const resizingRef = React.useRef(false);
     /**
-     * Viewport client size when `geometryRef` was last measured. A size that
-     * no longer matches means the geometry may describe a layout that is gone
-     * — see `refitIfResized`. A matching size proves nothing: content-sized
-     * slides can change width while the viewport keeps its size.
+     * Viewport client and scroll size when `geometryRef` was last measured. A
+     * size that no longer matches means the geometry may describe a layout
+     * that is gone — see `refitIfResized`. The scroll size covers
+     * content-sized slides, which can change width while the viewport keeps
+     * its size.
      */
-    const measuredSizeRef = React.useRef({ width: 0, height: 0 });
+    const measuredSizeRef = React.useRef({ width: 0, height: 0, scrollWidth: 0, scrollHeight: 0 });
     /** Bumps on every resize pass so superseded re-snap rAF tails no-op. */
     const resizeGenRef = React.useRef(0);
     const repaintTimerRef = React.useRef(0);
@@ -430,13 +431,18 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
 
     const measure = React.useCallback(
       (viewport: HTMLElement) => {
-        measuredSizeRef.current = { width: viewport.clientWidth, height: viewport.clientHeight };
+        measuredSizeRef.current = {
+          width: viewport.clientWidth,
+          height: viewport.clientHeight,
+          scrollWidth: viewport.scrollWidth,
+          scrollHeight: viewport.scrollHeight,
+        };
         geometryRef.current = measureGeometry(viewport, flow);
       },
       [flow, measureGeometry],
     );
 
-    // Re-measure after a viewport resize and, when the slides moved, re-pin
+    // Re-measure after a viewport or slide resize and, when the slides moved, re-pin
     // the active slide so it stays centered (a fractional scrollLeft would
     // otherwise drift, and the stale one would read as another slide). Runs
     // from the ResizeObserver, and from the scroll handlers through
@@ -453,8 +459,16 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       const viewport = viewportRef.current;
       if (!viewport) return;
       const prev = geometryRef.current;
+      const size = measuredSizeRef.current;
+      const viewportResized = viewport.clientWidth !== size.width || viewport.clientHeight !== size.height;
       measure(viewport);
       if (prev && slidesGeometryEqual(prev, geometryRef.current)) return;
+      // Slides resized under a user scroll (an image loading mid-swipe):
+      // don't pull the user back, the settle reads the new geometry.
+      if (!viewportResized && navigationLockedRef.current) {
+        notifySlidesViewport();
+        return;
+      }
 
       // Hold scroll→index updates: layout leaves scrollLeft in stale px while
       // slide widths (% / cqw) change, so nearest-index math picks the wrong
@@ -493,12 +507,17 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
       const viewport = viewportRef.current;
       if (!viewport) return;
       const size = measuredSizeRef.current;
-      if (viewport.clientWidth !== size.width || viewport.clientHeight !== size.height) {
+      if (
+        viewport.clientWidth !== size.width ||
+        viewport.clientHeight !== size.height ||
+        viewport.scrollWidth !== size.scrollWidth ||
+        viewport.scrollHeight !== size.scrollHeight
+      ) {
         refit();
       }
     }, [refit]);
 
-    // Measure on mount / item-count change, and refit on viewport resize.
+    // Measure on mount / item-count change, and refit on viewport or slide resize.
     React.useLayoutEffect(() => {
       const viewport = viewportRef.current;
       if (!viewport) return;
@@ -507,6 +526,9 @@ const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngi
 
       const observer = new ResizeObserver(refit);
       observer.observe(viewport);
+      for (const slide of viewport.querySelectorAll(SLIDE_SELECTOR)) {
+        observer.observe(slide, { box: 'border-box' });
+      }
       return () => observer.disconnect();
     }, [itemCount, measure, refit, notifySlidesViewport]);
 
