@@ -1,7 +1,7 @@
 import { VIEW_TRANSITION_NAME } from './vt-constants';
 import { LightboxDocumentCssVars } from './lightbox-css-vars';
 import { LightboxDocumentDataAttributes } from './lightbox-data-attributes';
-import { VIEW_TRANSITION_PRESETS } from './vt-timing';
+import { CROSSFADE_DISSOLVE_FRACTION, VIEW_TRANSITION_PRESETS } from './vt-timing';
 import { ensureLibrarySheet } from './vt-style-sheets';
 
 // ---------------------------------------------------------------------------
@@ -38,11 +38,10 @@ function buildCss(): string {
   const easing = `var(${vars.vtEasing}, ${def.cssEasing})`;
   const closeEasing = `var(${vars.vtCrossfadeCloseEasing}, ${def.cssCrossfadeCloseEasing})`;
   const rootEasing = `var(${vars.vtRootEasing}, ${def.cssRootEasing})`;
-  // Complementary dissolve as a fraction of the morph. After this, fill-mode
-  // both holds old at 0 / new at 1 so a dissimilar trigger (avatar, +N
-  // overlay) does not ghost through the size settle. Same clock on both
-  // snapshots — plus-lighter stays opaque.
-  const dissolveDuration = `calc(${duration} * 0.48)`;
+  // Trigger dissolve as a fraction of the morph. After this, fill-mode both
+  // holds the trigger at 0 (open) / 1 (close) so a dissimilar trigger (avatar,
+  // +N overlay) does not ghost through the size settle.
+  const dissolveDuration = `calc(${duration} * ${CROSSFADE_DISSOLVE_FRACTION})`;
 
   // Timing + phase vars published STATICALLY, keyed on the attributes the
   // morph engine already flips — and declared on the `::view-transition`
@@ -151,8 +150,8 @@ ${presetTimingRules}
     opacity: var(${vars.morphNewOpacity}, 0);
   }
 
-  /* Dissolve path (Trigger crossfade): restore the UA fade, plus-lighter
-     blend, fill so circular triggers don't balloon under cover. Re-timed to
+  /* Dissolve path (Trigger crossfade): restore the UA fade, fill so circular
+     triggers don't balloon under cover. Re-timed to
      the preset vars so the dissolve runs on the morph's clock (the UA
      default would end at 250ms, mid-morph). Open uses the morph ease-out so
      the destination appears promptly while the group grows; close uses a
@@ -168,11 +167,21 @@ ${presetTimingRules}
      composited group replacement can outlive the fades by a frame (its
      animations attach one style flush later), which painted a fully-opaque
      trigger snapshot blended over the item for that frame. Holding the end
-     state closes the gap. */
+     state closes the gap.
+
+     Only the trigger snapshot fades; the item snapshot stays opaque
+     underneath. Over an opaque layer, normal blending gives the same mix as
+     a complementary plus-lighter pair wherever both snapshots have pixels,
+     but where the trigger's stretched corner is transparent the item shows
+     instead of the page (a dark crescent under plus-lighter). The radius
+     track relies on this: see crossfadeMorphRadiusAt. The UA applies
+     plus-lighter through its own animation (-ua-mix-blend-mode-plus-lighter),
+     which the reverted animation brings back and which outranks a normal
+     declaration, so the blend override must be !important. */
   :root[${crossfade}]${oldPseudo},
   :root[${crossfade}]${newPseudo} {
     object-fit: fill;
-    mix-blend-mode: plus-lighter;
+    mix-blend-mode: normal !important;
     animation: revert !important;
     animation-duration: ${dissolveDuration} !important;
     animation-timing-function: ${easing} !important;
@@ -180,7 +189,16 @@ ${presetTimingRules}
     opacity: revert;
   }
 
-  :root[${vt}="closing"][${crossfade}]${oldPseudo},
+  :root[${vt}="opening"][${crossfade}]${oldPseudo} {
+    z-index: 1;
+  }
+
+  :root[${vt}="opening"][${crossfade}]${newPseudo},
+  :root[${vt}="closing"][${crossfade}]${oldPseudo} {
+    animation: none !important;
+    opacity: 1;
+  }
+
   :root[${vt}="closing"][${crossfade}]${newPseudo} {
     animation-timing-function: ${closeEasing} !important;
   }

@@ -360,10 +360,11 @@ const hidden = photos.filter((photo) => !shown.includes(photo.id));
             <strong className="font-medium text-neutral-800 dark:text-neutral-200">Snapshots</strong> — hard-cut by
             default (<code className="text-xs">object-fit: cover</code>, no UA dissolve); when Trigger{' '}
             <code className="text-xs">crossfade</code> sets <code className="text-xs">data-ramka-crossfade</code>, the
-            dissolve path (UA fade, <code className="text-xs">plus-lighter</code>,{' '}
-            <code className="text-xs">object-fit: fill</code>) runs on the same preset clock. Open uses the morph
-            ease-out so the destination appears promptly; both phases run that complementary dissolve on a shorter
-            window so the outgoing snapshot is gone before the size settle (`plus-lighter` stays opaque).
+            dissolve path (<code className="text-xs">object-fit: fill</code>) runs on the same preset clock: the item
+            snapshot stays opaque underneath and the trigger snapshot fades over it, so wherever the trigger&apos;s
+            stretched corners are transparent the item shows instead of a dark gap. Open uses the morph ease-out so the
+            destination appears promptly; both phases fade on a shorter window so the trigger is gone (or fully in)
+            before the size settle.
           </li>
           <li>
             <strong className="font-medium text-neutral-800 dark:text-neutral-200">Root snapshot</strong> — the

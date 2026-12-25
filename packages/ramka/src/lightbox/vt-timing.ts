@@ -17,7 +17,7 @@ type EasingFn = (t: number) => number;
 /** Numeric cubic-bezier evaluator (bisection on the x polynomial). */
 function cubicBezierEasing(x1: number, y1: number, x2: number, y2: number): EasingFn {
   const sample = (t: number, p1: number, p2: number) =>
-    ((1 - 3 * p2 + 3 * p1) * t * t * t) + ((3 * p2 - 6 * p1) * t * t) + (3 * p1 * t);
+    (1 - 3 * p2 + 3 * p1) * t * t * t + (3 * p2 - 6 * p1) * t * t + 3 * p1 * t;
   return (x: number) => {
     if (x <= 0) return 0;
     if (x >= 1) return 1;
@@ -115,17 +115,19 @@ const ROOT_FADE_EASING = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 /**
  * Close trigger↔item dissolve. Modest ease-out on a shorter complementary
- * window (same duration on old and new — plus-lighter stays opaque).
+ * window, fading the trigger in over the opaque item.
  */
 const CROSSFADE_CLOSE_EASING = 'cubic-bezier(0.22, 0, 0.35, 1)';
+/** JS twin of {@link CROSSFADE_CLOSE_EASING}, sampled by the radius track. */
+const crossfadeCloseEase = cubicBezierEasing(0.22, 0, 0.35, 1);
 
-const bezierSpec = (
-  duration: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): ViewTransitionTimingSpec => {
+/**
+ * Trigger↔item dissolve length as a fraction of the morph. Shared by the CSS
+ * fades and the composited radius track, which follows the fade.
+ */
+const CROSSFADE_DISSOLVE_FRACTION = 0.48;
+
+const bezierSpec = (duration: number, x1: number, y1: number, x2: number, y2: number): ViewTransitionTimingSpec => {
   const cssEasing = `cubic-bezier(${x1}, ${y1}, ${x2}, ${y2})`;
   return {
     duration,
@@ -177,9 +179,7 @@ function isViewTransitionPreset(value: unknown): value is LightboxViewTransition
 function resolveViewTransitionTiming(
   preset: boolean | LightboxViewTransitionPreset | undefined,
 ): ViewTransitionTimingSpec {
-  return isViewTransitionPreset(preset)
-    ? VIEW_TRANSITION_PRESETS[preset]
-    : VIEW_TRANSITION_PRESETS.default;
+  return isViewTransitionPreset(preset) ? VIEW_TRANSITION_PRESETS[preset] : VIEW_TRANSITION_PRESETS.default;
 }
 
 /**
@@ -193,13 +193,13 @@ function morphTiming(): { duration: number; ease: EasingFn } {
     typeof document !== 'undefined'
       ? document.documentElement.getAttribute(LightboxDocumentDataAttributes.viewTransitionPreset)
       : null;
-  const { duration, ease } = resolveViewTransitionTiming(
-    isViewTransitionPreset(presetAttr) ? presetAttr : undefined,
-  );
+  const { duration, ease } = resolveViewTransitionTiming(isViewTransitionPreset(presetAttr) ? presetAttr : undefined);
   return { duration, ease };
 }
 
 export {
+  crossfadeCloseEase,
+  CROSSFADE_DISSOLVE_FRACTION,
   morphTiming,
   resolveViewTransitionTiming,
   isViewTransitionPreset,

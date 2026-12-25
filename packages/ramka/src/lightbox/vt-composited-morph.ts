@@ -1,8 +1,8 @@
 import { VIEW_TRANSITION_NAME } from './vt-constants';
 import { isFirefox } from './is-firefox';
 import { LightboxDocumentDataAttributes } from './lightbox-data-attributes';
-import { compensatedMorphRadiusAt, parseMorphRadiusList } from './vt-morph-radius';
-import { morphTiming, VIEW_TRANSITION_PRESETS } from './vt-timing';
+import { compensatedMorphRadiusAt, crossfadeMorphRadiusAt, parseMorphRadiusList } from './vt-morph-radius';
+import { CROSSFADE_DISSOLVE_FRACTION, crossfadeCloseEase, morphTiming, VIEW_TRANSITION_PRESETS } from './vt-timing';
 import { LightboxDocumentCssVars } from './lightbox-css-vars';
 import { insertLibrarySheet, supportsConstructedSheets, type LibrarySheet } from './lightbox-style-sheets';
 import { ensureLibrarySheet } from './vt-style-sheets';
@@ -760,7 +760,13 @@ function upgrade(
    * (sxm, sym, tx, ty) applied at origin (fx·w, fy·h) — the UA-interpolated
    * state — re-expressed against the frozen (w1, h1) group box.
    */
-  const sampleAt = (q: number) => {
+  const closing = docEl.getAttribute(LightboxDocumentDataAttributes.viewTransition) === 'closing';
+  const triggerAlphaAt = (t: number) => {
+    const p = Math.min(1, t / CROSSFADE_DISSOLVE_FRACTION);
+    return closing ? crossfadeCloseEase(p) : 1 - ease(p);
+  };
+
+  const sampleAt = (q: number, t: number) => {
     const w = lerp(w0, w1, q);
     const h = lerp(h0, h1, q);
     const sxm = lerp(fromEnd.sx, toEnd.sx, q);
@@ -776,8 +782,16 @@ function upgrade(
 
     // Roundness in UA-box space, then elliptical rx/ry on the frozen
     // destination box so non-uniform scale still renders circular arcs.
+    // The trigger dissolve runs on the linear clock `t`, not eased `q`.
     let radius: string | null = null;
-    if (hasRadius) {
+    if (hasRadius && isCrossfade) {
+      radius = crossfadeMorphRadiusAt(rFrom, rTo, triggerAlphaAt(t), closing ? 'from' : 'to', {
+        w0,
+        h0,
+        w1,
+        h1,
+      });
+    } else if (hasRadius) {
       radius = compensatedMorphRadiusAt(rFrom, rTo, q, { w0, h0, w, h, w1, h1 });
     }
 
@@ -801,7 +815,7 @@ function upgrade(
 
   for (let i = 0; i <= steps; i++) {
     const offset = i / steps;
-    const s = sampleAt(ease(offset));
+    const s = sampleAt(ease(offset), offset);
     groupFrames.push({ offset, transform: s.group });
     if (hasRadius) radiusFrames.push({ offset, borderRadius: s.radius! });
     // Crossfade snapshots fill the frozen box (structural `100%` + `fill`)
