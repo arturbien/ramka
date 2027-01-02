@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+
 import { expect, test } from './support/test';
 import {
   COMPOSITED_CSS,
@@ -113,6 +115,78 @@ test.describe('open and close morph', () => {
 
     // Focus goes back where it came from, not to <body>.
     await expect(trigger).toBeFocused();
+  });
+
+  /**
+   * Presses `keys` in one task as soon as the open morph has focused Content
+   * (at the reveal, inside the transition; before that keys go to the
+   * trigger). Driven from the page: the phase lasts ~380ms, and Playwright
+   * round-trips between keys would let the open's cleanup run in between.
+   */
+  async function pressDuringOpenMorph(page: Page, keys: string[]) {
+    const pressed = page.evaluate(
+      (keys) =>
+        new Promise<{ phase: string | null; at: number }>((resolve) => {
+          const poll = () => {
+            const phase = document.documentElement.getAttribute('data-ramka-view-transition');
+            const target = document.activeElement;
+            if (phase !== 'opening' || !document.querySelector('[data-ramka-content]')?.contains(target)) {
+              requestAnimationFrame(poll);
+              return;
+            }
+            const at = performance.now();
+            for (const key of keys) {
+              target!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            }
+            resolve({ phase, at });
+          };
+          poll();
+        }),
+      keys,
+    );
+    await page.locator('[data-ramka-trigger]').first().click();
+    return pressed;
+  }
+
+  test('skips the open morph and still morphs on close after navigating during it', async ({ page }) => {
+    const key = await pressDuringOpenMorph(page, ['ArrowRight']);
+    await morphSettled(page);
+    await expect(page.locator('[data-ramka-item][data-active]')).toHaveAttribute('data-index', '1');
+
+    // The open morph flies the first item's snapshot; navigating skips it so
+    // it doesn't land on top of the newly active item. The key lands a frame
+    // or two into the ~380ms open, so left running it would end far later.
+    const phases = await morphPhases(page);
+    const openEnd = phases.find((p, i) => i > 0 && p.phase === null)!;
+    expect(key.at - phases[0]!.at).toBeLessThan(200);
+    expect(openEnd.at - key.at).toBeLessThan(100);
+
+    // The open morph named the first item. Clearing the item that is active
+    // when it finishes instead leaves that name behind, and the close then
+    // names a second element: Chromium skips a transition with a duplicate
+    // name, so the close would cut instead of morphing.
+    await expect(page.locator('[style*="lightbox-morph"]')).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await page.locator('[data-ramka-content]').waitFor({ state: 'detached' });
+    await morphSettled(page);
+
+    const allPhases = await morphPhases(page);
+    expect(allPhases.map((p) => p.phase)).toEqual(['opening', null, 'closing', null]);
+    expect(phaseDuration(allPhases, 'closing')).toBeGreaterThan(80);
+  });
+
+  test('still morphs on close when Escape follows an arrow key during the open morph', async ({ page }) => {
+    // Same task: the skipped open's cleanup hasn't run, so its name is still
+    // on the first item when the close names the second.
+    await pressDuringOpenMorph(page, ['ArrowRight', 'Escape']);
+    await page.locator('[data-ramka-content]').waitFor({ state: 'detached' });
+    await morphSettled(page);
+
+    // With two `lightbox-morph` elements the browser skips the close.
+    const phases = await morphPhases(page);
+    expect(phases.map((p) => p.phase)).toEqual(['opening', 'closing', null]);
+    expect(phaseDuration(phases, 'closing')).toBeGreaterThan(80);
   });
 
   test('skips the morph under prefers-reduced-motion but still opens', async ({ page }) => {

@@ -4,16 +4,8 @@ import * as React from 'react';
 import { flushSync } from 'react-dom';
 import Image, { type StaticImageData } from 'next/image';
 import * as Lightbox from '@ramka/react/lightbox';
-import { useLightboxTriggerContext } from '@ramka/react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  GalleryHorizontal,
-  RectangleHorizontal,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
+import { useLightboxContext, useLightboxTriggerContext } from '@ramka/react';
+import { ChevronLeft, ChevronRight, GalleryHorizontal, RectangleHorizontal, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -135,7 +127,8 @@ export function imgDims(url: string) {
 export type LightboxImageSource = string | StaticImageData;
 
 export type LightboxGalleryItem = {
-  id?: string | number;
+  /** The item's `itemId`: what its Trigger opens and Root's `value` names. */
+  id: string;
   src: LightboxImageSource;
   thumb: LightboxImageSource;
   alt: string;
@@ -207,18 +200,12 @@ function storeSlidesLayout(layout: 'bleed' | 'snug') {
 }
 
 /** Default docs strip: square thumbs + stationary floating square indicator. */
-function GalleryThumbnailStrip({
-  items,
-  className,
-}: {
-  items: LightboxGalleryItem[];
-  className: string;
-}) {
+function GalleryThumbnailStrip({ items, className }: { items: LightboxGalleryItem[]; className: string }) {
   return (
     <Lightbox.ThumbnailStrip className={className}>
       <Lightbox.ThumbnailStripTrack aria-label="Photo thumbnails">
         {items.map((item, i) => (
-          <Lightbox.Thumbnail key={item.id ?? i} index={i}>
+          <Lightbox.Thumbnail key={item.id} index={i}>
             {typeof item.thumb === 'object' ? (
               // Strip thumbs are regular images (Ramka bridges only the
               // destination media) — blur OK, same as triggers.
@@ -234,6 +221,42 @@ function GalleryThumbnailStrip({
   );
 }
 
+/*
+ * The strip docks inside Slides so wheel and trackpad swipes over it scroll
+ * the slides. WebKit ignores `position: sticky` in right-to-left scrollers,
+ * so RTL keeps the strip in the bottom band instead. `dir` is read in these
+ * leaves, not in the Gallery: the Lightbox context changes on every slide
+ * change, and reading it there would re-render every slide and thumbnail.
+ */
+function useStripDocked(): boolean {
+  return useLightboxContext().dir !== 'rtl';
+}
+
+function StripDock({ className, children }: { className: string; children: React.ReactNode }) {
+  return useStripDocked() ? <div className={className}>{children}</div> : null;
+}
+
+function ChromeBottom({
+  className,
+  dockedClassName,
+  undockedClassName,
+  strip,
+  children,
+}: {
+  className: string;
+  dockedClassName: string;
+  undockedClassName: string;
+  strip: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const docked = useStripDocked() && strip != null;
+  return (
+    <div className={`${className} ${docked ? dockedClassName : undockedClassName}`}>
+      {children}
+      {docked ? null : strip}
+    </div>
+  );
+}
 
 /**
  * Default product chrome for docs/examples — the shared fullscreen viewer:
@@ -304,8 +327,8 @@ export function LightboxGallery({
   thumbnails?: 'desktop' | 'always' | 'never';
   /** Desktop ZoomIn/ZoomOut toolbar buttons (default true). Off for video etc. */
   zoomControls?: boolean;
-  /** Pass `false` when content owns vertical drag (maps, orbit, …). @default true */
-  pullToClose?: boolean;
+  /** Pass `false` when content owns drags (maps, orbit, …). @default true */
+  pullToClose?: Lightbox.LightboxPullToClose;
   backdrop?: 'scrim' | 'solid';
   slidesLayout?: 'bleed' | 'snug';
   layoutToggle?: boolean;
@@ -332,8 +355,7 @@ export function LightboxGallery({
     // Skipped under prefers-reduced-motion and where the API is missing.
     // The library's VT CSS is gated on `data-ramka-view-transition` (open/
     // close morphs only), so this transition keeps the browser default look.
-    const reduceMotion =
-      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion || typeof document.startViewTransition !== 'function') {
       flip();
       return;
@@ -343,13 +365,16 @@ export function LightboxGallery({
     });
   }, []);
   // Viewport visibility only — linked layout/sync live in Lightbox.ThumbnailStrip.
-  const thumbClass =
-    thumbnails === 'always'
-      ? 'pointer-events-auto lightbox-demo-thumbnail-strip'
-      : 'pointer-events-auto hidden md:block lightbox-demo-thumbnail-strip';
+  const stripVisibility = thumbnails === 'always' ? '' : 'hidden md:block';
 
   // No strip → solo layout: tighter bottom band with the placard centered in it.
   const showStrip = thumbnails !== 'never' && items.length > 1;
+  // A docked strip overlays the band, which only reserves its row:
+  // 5.125rem of strip + 0.75rem gap above the 1rem edge inset.
+  const dockedBottomPadding =
+    thumbnails === 'always'
+      ? 'pb-[calc(6.875rem+env(safe-area-inset-bottom,0px))]'
+      : 'pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(6.875rem+env(safe-area-inset-bottom,0px))]';
 
   const backdropTone = backdrop === 'solid' ? 'bg-white dark:bg-black' : 'lightbox-demo-backdrop-light';
   const snug = slidesLayout === 'snug';
@@ -367,115 +392,11 @@ export function LightboxGallery({
       <Lightbox.Content
         aria-label={ariaLabel}
         pullToClose={pullToClose}
-        className={`lightbox-demo-content fixed inset-0 flex flex-col overscroll-contain outline-none${snug ? ' lightbox-demo-content-snug' : ''}${showStrip ? '' : ' lightbox-demo-content-solo'}`}
+        className={`lightbox-demo-content fixed inset-0 flex flex-col overscroll-contain outline-none${snug ? ' lightbox-demo-content-snug' : ''}${showStrip ? '' : ' lightbox-demo-content-solo'}${showStrip && thumbnails === 'always' ? ' lightbox-demo-content-strip-always' : ''}`}
       >
-        <Lightbox.Slides
-          // Remount the track when the toggle flips layouts mid-session — the
-          // bleed/snug geometry (spacers, widths) shouldn't animate between.
-          key={slidesLayout}
-          aria-label="Full-size images"
-          // The library ships no copy for these, so the words are ours to pass
-          // (see the slide's `aria-roledescription` / `aria-label` below). In a
-          // localized app they would come from your translation catalogue.
-          aria-roledescription="carousel"
-          preload={preload}
-          ssrSlideShift={ssrSlideShift && !snug}
-          className={
-            snug
-              ? // End spacers + card gap: `lightbox-demo/snug-slides.css`.
-                'lightbox-demo-slides lightbox-demo-slides-snug flex-1 [&::-webkit-scrollbar]:hidden'
-              : // `--lightbox-ssr-slide-gap` mirrors the gap utilities beside it —
-                // the library's ssrSlideShift math cannot read a computed `gap`,
-                // so the skin restates it as a var (keep the pairs in sync).
-                'lightbox-demo-slides flex-1 gap-5 [--lightbox-ssr-slide-gap:1.25rem] [&::-webkit-scrollbar]:hidden md:gap-0 md:[--lightbox-ssr-slide-gap:0px]'
-          }
-          style={
-            snugEdgeRatios
-              ? ({
-                  '--lightbox-snug-ratio-start': snugEdgeRatios.start,
-                  '--lightbox-snug-ratio-end': snugEdgeRatios.end,
-                } as React.CSSProperties)
-              : undefined
-          }
-        >
-          {items.map((item, i) => {
-            const ratio = galleryItemAspectRatio(item);
-            return (
-              <Lightbox.Slide
-                key={item.id ?? i}
-                className={
-                  snug
-                    ? // Width + sibling dim: `snug-slides.css` / `pull-progress.css`.
-                      'lightbox-demo-slide-snug lightbox-demo-slide-pad z-0 h-full'
-                    : 'lightbox-demo-slide-pad h-full'
-                }
-                style={
-                  snug
-                    ? ({ '--lightbox-snug-ratio': ratio } as React.CSSProperties)
-                    : undefined
-                }
-              >
-                <Lightbox.Item
-                  index={i}
-                  caption={item.caption ?? item.alt}
-                  aria-roledescription="slide"
-                  // Only the strip-less shape needs naming here: with a strip
-                  // the item is a `tabpanel` already named by its thumbnail
-                  // tab, and `aria-labelledby` outranks `aria-label` anyway.
-                  {...(showStrip ? {} : { 'aria-label': `${i + 1} of ${items.length}` })}
-                >
-                  {({ imageRef, morphRef }) =>
-                    renderItem ? (
-                      renderItem(item, i, { imageRef, morphRef })
-                    ) : (
-                      <Lightbox.Zoom maxZoom={maxZoom}>
-                        {/* Radius/overflow are cosmetic on Media; width/height are structural. */}
-                        {/* The ::after draws the same Apple-style 0.5px inset outline as the
-                            landing triggers, so dark photos don't bleed into the dark-mode
-                            backdrop (and bright ones into the light scrim). Media is already
-                            position:relative (structural), so absolute insets just work.
-                            md+ only — the mobile edge-to-edge layout stays outline-free. */}
-                        <Lightbox.Media
-                          {...(galleryItemDims(item) ?? {})}
-                          className="overflow-hidden rounded-none after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] md:rounded-lg md:after:shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.1)] md:dark:after:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.12)]"
-                        >
-                          {typeof item.src === 'object' ? (
-                            // Destination Image: no placeholder unless the item
-                            // has no trigger image (see `destinationBlur`).
-                            <Image
-                              src={item.src}
-                              alt={item.alt}
-                              sizes="100vw"
-                              loading="eager"
-                              draggable={false}
-                              className="select-none"
-                              {...(item.destinationBlur ? { placeholder: 'blur' as const } : null)}
-                            />
-                          ) : (
-                            <img
-                              {...(galleryItemDims(item) ?? {})}
-                              src={item.src}
-                              alt={item.alt}
-                              loading="eager"
-                              draggable={false}
-                              className="select-none"
-                            />
-                          )}
-                        </Lightbox.Media>
-                      </Lightbox.Zoom>
-                    )
-                  }
-                </Lightbox.Item>
-              </Lightbox.Slide>
-            );
-          })}
-        </Lightbox.Slides>
-
-        {overlay}
-
         {/*
-          Chrome after Slides, and above snug zoomed-slide `z-20` — DOM order alone
-          can’t win when a sibling slide creates a higher stacking context.
+          Toolbar before Slides so Tab reaches it before the docked strip (as it
+          does in RTL). Its `z-30` keeps it above zoomed slides.
         */}
         {/*
           The app-level tooltip wrapper zeroes Base UI's delay; toolbar icons
@@ -552,14 +473,133 @@ export function LightboxGallery({
           </div>
         </TooltipProvider>
 
-        <div
-          className={`lightbox-demo-chrome-bottom lightbox-demo-chrome-hide${showStrip ? '' : ' lightbox-demo-chrome-bottom-solo'} pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center gap-3 px-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]`}
+        <Lightbox.Slides
+          // Remount the track when the toggle flips layouts mid-session — the
+          // bleed/snug geometry (spacers, widths) shouldn't animate between.
+          key={slidesLayout}
+          aria-label="Full-size images"
+          // The library ships no copy for these, so the words are ours to pass
+          // (see the slide's `aria-roledescription` / `aria-label` below). In a
+          // localized app they would come from your translation catalogue.
+          aria-roledescription="carousel"
+          preload={preload}
+          ssrSlideShift={ssrSlideShift && !snug}
+          className={
+            snug
+              ? // End spacers + card gap: `lightbox-demo/snug-slides.css`.
+                'lightbox-demo-slides lightbox-demo-slides-snug flex-1 [&::-webkit-scrollbar]:hidden'
+              : // `--lightbox-ssr-slide-gap` mirrors the gap utilities beside it —
+                // the library's ssrSlideShift math cannot read a computed `gap`,
+                // so the skin restates it as a var (keep the pairs in sync).
+                'lightbox-demo-slides flex-1 gap-5 [--lightbox-ssr-slide-gap:1.25rem] [&::-webkit-scrollbar]:hidden md:gap-0 md:[--lightbox-ssr-slide-gap:0px]'
+          }
+          style={
+            snugEdgeRatios
+              ? ({
+                  '--lightbox-snug-ratio-start': snugEdgeRatios.start,
+                  '--lightbox-snug-ratio-end': snugEdgeRatios.end,
+                } as React.CSSProperties)
+              : undefined
+          }
+        >
+          {items.map((item, i) => {
+            const ratio = galleryItemAspectRatio(item);
+            return (
+              <Lightbox.Slide
+                key={item.id ?? i}
+                className={
+                  snug
+                    ? // Width + sibling dim: `snug-slides.css` / `pull-progress.css`.
+                      'lightbox-demo-slide-snug lightbox-demo-slide-pad z-0 h-full'
+                    : 'lightbox-demo-slide-pad h-full'
+                }
+                style={snug ? ({ '--lightbox-snug-ratio': ratio } as React.CSSProperties) : undefined}
+              >
+                <Lightbox.Item
+                  index={i}
+                  itemId={item.id}
+                  caption={item.caption ?? item.alt}
+                  aria-roledescription="slide"
+                  // Only the strip-less shape needs naming here: with a strip
+                  // the item is a `tabpanel` already named by its thumbnail
+                  // tab, and `aria-labelledby` outranks `aria-label` anyway.
+                  {...(showStrip ? {} : { 'aria-label': `${i + 1} of ${items.length}` })}
+                >
+                  {({ imageRef, morphRef }) =>
+                    renderItem ? (
+                      renderItem(item, i, { imageRef, morphRef })
+                    ) : (
+                      <Lightbox.Zoom maxZoom={maxZoom}>
+                        {/* Radius/overflow are cosmetic on Media; width/height are structural. */}
+                        {/* The ::after draws the same Apple-style 0.5px inset outline as the
+                            landing triggers, so dark photos don't bleed into the dark-mode
+                            backdrop (and bright ones into the light scrim). Media is already
+                            position:relative (structural), so absolute insets just work.
+                            md+ only — the mobile edge-to-edge layout stays outline-free. */}
+                        <Lightbox.Media
+                          {...(galleryItemDims(item) ?? {})}
+                          className="overflow-hidden rounded-none after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] md:rounded-lg md:after:shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.1)] md:dark:after:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.12)]"
+                        >
+                          {typeof item.src === 'object' ? (
+                            // Destination Image: no placeholder unless the item
+                            // has no trigger image (see `destinationBlur`).
+                            <Image
+                              src={item.src}
+                              alt={item.alt}
+                              sizes="100vw"
+                              loading="eager"
+                              draggable={false}
+                              className="select-none"
+                              {...(item.destinationBlur ? { placeholder: 'blur' as const } : null)}
+                            />
+                          ) : (
+                            <img
+                              {...(galleryItemDims(item) ?? {})}
+                              src={item.src}
+                              alt={item.alt}
+                              loading="eager"
+                              draggable={false}
+                              className="select-none"
+                            />
+                          )}
+                        </Lightbox.Media>
+                      </Lightbox.Zoom>
+                    )
+                  }
+                </Lightbox.Item>
+              </Lightbox.Slide>
+            );
+          })}
+          {showStrip ? (
+            // Pinned to the scrollport by `thumbnail-strip-scroll-link.css`.
+            <StripDock
+              className={`lightbox-demo-strip-dock lightbox-demo-chrome-hide lightbox-demo-zoom-hide ${stripVisibility}`}
+            >
+              <GalleryThumbnailStrip items={items} className="pointer-events-auto lightbox-demo-thumbnail-strip" />
+            </StripDock>
+          ) : null}
+        </Lightbox.Slides>
+
+        {overlay}
+
+        <ChromeBottom
+          className={`lightbox-demo-chrome-bottom lightbox-demo-chrome-hide${showStrip ? '' : ' lightbox-demo-chrome-bottom-solo'} pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center px-3`}
+          dockedClassName={dockedBottomPadding}
+          undockedClassName="gap-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
+          strip={
+            showStrip ? (
+              <GalleryThumbnailStrip
+                items={items}
+                className={`pointer-events-auto lightbox-demo-thumbnail-strip ${stripVisibility}`}
+              />
+            ) : null
+          }
         >
           {/*
             Caption under the media, placard-style, on every breakpoint. The
-            counter is visible on mobile where there's no strip to show
-            position; on md+ the strip covers that, so the counter collapses
-            to sr-only and keeps only its aria-live announcement role.
+            counter is visible wherever there's no strip to show position;
+            where the strip shows (md+, or everywhere with `thumbnails="always"`)
+            it collapses to sr-only and keeps only its aria-live announcement role.
           */}
           <div className="flex max-w-full flex-col items-center text-center">
             <Lightbox.Caption className="block max-w-full truncate text-[13px] font-medium leading-tight text-neutral-900 dark:text-neutral-50">
@@ -567,18 +607,18 @@ export function LightboxGallery({
             </Lightbox.Caption>
             {/* "1 of 1" is noise — skip the counter for single-item galleries. */}
             {items.length > 1 ? (
-              <Lightbox.Counter className="text-[11px] leading-tight tabular-nums text-neutral-500 dark:text-neutral-400 md:sr-only">
+              <Lightbox.Counter
+                className={`text-[11px] leading-tight tabular-nums text-neutral-500 dark:text-neutral-400 ${showStrip && thumbnails === 'always' ? 'sr-only' : 'md:sr-only'}`}
+              >
                 {({ current, total }) => `${current} of ${total}`}
               </Lightbox.Counter>
             ) : null}
           </div>
-          {showStrip ? <GalleryThumbnailStrip items={items} className={thumbClass} /> : null}
-        </div>
+        </ChromeBottom>
       </Lightbox.Content>
     </Lightbox.Portal>
   );
 }
-
 
 /** Hide chrome while pulling / committing pull-to-dismiss. See pull-progress.css. */
 const chromePullHide = 'lightbox-demo-chrome-hide';

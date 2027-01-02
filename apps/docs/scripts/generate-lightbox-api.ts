@@ -42,8 +42,7 @@ const lightboxSrc = path.join(repoRoot, 'packages/ramka/src/lightbox');
 const ramkaTsconfig = path.join(repoRoot, 'packages/ramka/tsconfig.json');
 const outFile = path.join(docsRoot, 'app/_content/lightbox/api/generated.ts');
 
-const TYPE_FORMAT =
-  TypeFormatFlags.NoTruncation | TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
+const TYPE_FORMAT = TypeFormatFlags.NoTruncation | TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
 
 const project = new Project({
   tsConfigFilePath: ramkaTsconfig,
@@ -82,17 +81,13 @@ function expandStringLiteralAliasDecl(aliasDecl: Node | undefined): string | und
   );
 }
 
-function typeTextForDeclaration(
-  decl: Node | undefined,
-  type: Type,
-  propName?: string,
-): string {
+function typeTextForDeclaration(decl: Node | undefined, type: Type, propName?: string): string {
   // Inherited Base UI `render` prints as a huge generic — keep a stable short form.
   if (propName === 'render') {
     return 'ReactElement | ComponentRenderFn';
   }
 
-  if (decl && (Node.isPropertySignature(decl) || Node.isMethodSignature(decl))) {
+  if (decl && Node.isPropertySignature(decl)) {
     const typeNode = decl.getTypeNode();
     if (typeNode) {
       // Resolve `LightboxCrossfade`-style aliases from the same source file.
@@ -197,13 +192,10 @@ function propRowFromSymbol(
   const description = jsDocDescription(jsDocs);
   const defaultValue = jsDocDefault(jsDocs);
   const decl =
-    symbol.getDeclarations().find(Node.isPropertySignature) ??
-    symbol.getDeclarations().find(Node.isMethodSignature);
+    symbol.getDeclarations().find(Node.isPropertySignature) ?? symbol.getDeclarations().find(Node.isMethodSignature);
   const typeText = typeTextForDeclaration(decl, type, name);
   const optional =
-    opts.required === false ||
-    (Node.isPropertySignature(decl) && decl.hasQuestionToken()) ||
-    type.isNullable();
+    opts.required === false || (Node.isPropertySignature(decl) && decl.hasQuestionToken()) || type.isNullable();
 
   const row: PropRow = {
     name,
@@ -299,6 +291,7 @@ function extractInterfaceMembers(spec: ExtractSpec & { kind: 'interface-members'
   const iface = getInterface(spec.file, spec.typeName);
   const exclude = new Set(spec.exclude ?? []);
   const rows: PropRow[] = [];
+  const seenMethods = new Set<string>();
 
   for (const member of iface.getMembers()) {
     if (Node.isPropertySignature(member)) {
@@ -312,11 +305,21 @@ function extractInterfaceMembers(spec: ExtractSpec & { kind: 'interface-members'
     }
     if (Node.isMethodSignature(member)) {
       const name = member.getName();
-      if (exclude.has(name)) continue;
-      const docs = member.getJsDocs();
+      if (exclude.has(name) || seenMethods.has(name)) continue;
+      seenMethods.add(name);
+      // Overloads: one row listing every signature, documented by the first JSDoc.
+      const overloads = iface.getMethods().filter((m) => m.getName() === name);
+      const docs = overloads.flatMap((m) => m.getJsDocs());
+      const signature = (m: (typeof overloads)[number]) =>
+        cleanTypeText(
+          `(${m
+            .getParameters()
+            .map((p) => p.getText())
+            .join(', ')}) => ${m.getReturnTypeNode()?.getText() ?? 'void'}`,
+        );
       rows.push({
         name,
-        type: typeTextForDeclaration(member, member.getType(), name),
+        type: overloads.length === 1 ? signature(overloads[0]!) : overloads.map((m) => `(${signature(m)})`).join(' | '),
         description: jsDocDescription(docs) || '—',
       });
     }
@@ -386,17 +389,19 @@ function extractEnumRows(spec: EnumExtract): { name: string; description: string
   const en = source.getEnum(spec.enumName);
   if (!en) throw new Error(`Enum ${spec.enumName} not found in ${spec.file}`);
 
-  return en.getMembers().map((member) => {
+  const exclude = new Set(spec.exclude ?? []);
+  return en.getMembers().flatMap((member) => {
     const docs = member.getJsDocs();
     const value = member.getValue();
     const name = typeof value === 'string' ? value : member.getName();
+    if (exclude.has(name)) return [];
     const row: { name: string; description: string; type?: string } = {
       name,
       description: jsDocDescription(docs) || '—',
     };
     const type = jsDocType(docs);
     if (type) row.type = type;
-    return row;
+    return [row];
   });
 }
 
@@ -413,10 +418,7 @@ function serializeObjectRow(row: Record<string, string | boolean | undefined>): 
   return `    {\n      ${fields.join(',\n      ')},\n    }`;
 }
 
-function serializeMap(
-  byId: Record<string, object[]>,
-  serialize: (row: never) => string,
-): string {
+function serializeMap(byId: Record<string, object[]>, serialize: (row: never) => string): string {
   return Object.entries(byId)
     .map(([id, rows]) => {
       if (rows.length === 0) return `  ${JSON.stringify(id)}: [],`;
@@ -473,12 +475,7 @@ ${cssEntries}
 }
 
 function collectMeta(): ApiPartMeta[] {
-  return [
-    ...lightboxApiMeta,
-    documentViewTransitionMeta,
-    ...hooksApiMeta,
-    ...imperativeApiMeta,
-  ];
+  return [...lightboxApiMeta, documentViewTransitionMeta, ...hooksApiMeta, ...imperativeApiMeta];
 }
 
 function main() {

@@ -174,7 +174,7 @@ function Viewer({
     <LightboxSlides data-testid="slides">
       {[0, 1, 2].map((i) => (
         <LightboxSlide key={i} data-testid={`slide-${i}`}>
-          <LightboxItem index={i} data-testid={`item-${i}`} caption={`Caption ${i}`}>
+          <LightboxItem index={i} itemId={`image-${i}`} data-testid={`item-${i}`} caption={`Caption ${i}`}>
             <LightboxZoom ref={i === 0 ? zoomRef : undefined} maxZoom={4} data-testid={`zoom-${i}`}>
               <LightboxMedia width={400} height={300} data-testid={`media-${i}`}>
                 <img src={`${i}.jpg`} alt={`Image ${i}`} width={400} height={300} />
@@ -206,7 +206,7 @@ function Viewer({
   );
   return (
     <LightboxRoot defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
-      <LightboxTrigger index={0} data-testid="trigger">
+      <LightboxTrigger itemId="image-0" data-testid="trigger">
         Open
       </LightboxTrigger>
       <LightboxPortal keepMounted={keepMounted}>

@@ -22,8 +22,12 @@ export function CloseOnEmptyClickDemo() {
   return (
     <Lightbox.Root>
       <LightboxTriggerGrid>
-        {lightboxImages.map((img, i) => (
-          <Lightbox.Trigger key={img.id} index={i} className={`block overflow-hidden rounded-2xl ${triggerFocusClass}`}>
+        {lightboxImages.map((img) => (
+          <Lightbox.Trigger
+            key={img.id}
+            itemId={img.id}
+            className={`block overflow-hidden rounded-2xl ${triggerFocusClass}`}
+          >
             <LightboxTriggerImage src={img.src} alt={img.alt} />
           </Lightbox.Trigger>
         ))}
@@ -42,7 +46,7 @@ export function CloseOnEmptyClickDemo() {
           >
             {lightboxImages.map((img, i) => (
               <Lightbox.Slide key={img.id} className="lightbox-demo-slide-pad h-full">
-                <Lightbox.Item index={i} caption={img.caption}>
+                <Lightbox.Item index={i} itemId={img.id} caption={img.caption}>
                   <Lightbox.Zoom maxZoom={4}>
                     <Lightbox.Media
                       width={img.src.width}

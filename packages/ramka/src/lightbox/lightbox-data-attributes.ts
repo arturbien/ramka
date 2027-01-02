@@ -12,14 +12,19 @@
  * - **Plain `data-*`**: transient UI state (`data-open`, `data-active`, …).
  *
  * Open/close state attrs follow Base UI Dialog conventions:
- * - Trigger uses `data-popup-open` when the lightbox is open.
+ * - Trigger uses `data-popup-open` while the lightbox it opened is open.
  * - Content/Backdrop use mutually exclusive `data-open` / `data-closed`.
  */
 
 export enum LightboxTriggerDataAttributes {
   /** Always present on the trigger element. */
   trigger = 'data-ramka-trigger',
-  /** Present when the corresponding lightbox is open. */
+  /**
+   * Present while the lightbox is open and this trigger opened it (by click,
+   * or as the trigger `handle.open(itemId)` morphed from). Other triggers of
+   * the gallery don't get it; use `data-active` for the one showing the
+   * current item.
+   */
   open = 'data-popup-open',
   /** Present when this trigger’s index is the active item. */
   active = 'data-active',
@@ -60,6 +65,8 @@ export enum LightboxContentDataAttributes {
   zooming = 'data-zooming',
   /** Present when content zoom is greater than 1× (held through zoom-out animation). */
   zoomed = 'data-zoomed',
+  /** `horizontal` or `vertical`, from Root `orientation`. For styling chrome (Prev/Next, counters) along the track. */
+  orientation = 'data-orientation',
 }
 
 export enum LightboxBackdropDataAttributes {
@@ -115,14 +122,14 @@ export enum LightboxSlidesDataAttributes {
   activeIndex = 'data-active-index',
   /** `forward` or `backward`. */
   direction = 'data-direction',
-  /** Always `horizontal`. */
+  /** `horizontal` or `vertical`, from Root `orientation`. */
   orientation = 'data-orientation',
   /**
    * Present while the `ssrSlideShift` transform stand-in is applied: from the
    * server render of an open lightbox until the mount layout effect swaps the
    * real scroll offset in (same commit — the swap never paints). While set,
    * every slide is translated so the active one occupies the scrollport at
-   * scroll offset 0, and the scrollport's `overflow-x` is frozen so a
+   * scroll offset 0, and the scrollport's overflow is frozen so a
    * pre-hydration swipe can't reveal the empty positions the translated
    * slides vacated.
    */

@@ -24,6 +24,191 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   media itself. The logic is a separate chunk that loads only when Content
   mounts with the prop on (#99).
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- Vertical galleries for reels- and TikTok-style feeds:
+  `Lightbox.Root orientation="vertical"` stacks the slides in a column.
+  `Lightbox.Slides`, `Lightbox.VirtualSlides`, the server-rendered first paint
+  and the thumbnail strip all follow it, and `Lightbox.Content` publishes
+  `data-orientation`.
+- `pullToClose` on `Lightbox.Content` also takes `"vertical"`, `"horizontal"`
+  or `"both"` (the new `LightboxPullAxis` type). The default, `true`, pulls
+  across the slides track: down or up in a horizontal gallery, sideways in a
+  vertical feed. A pull along the track only starts as overscroll past the
+  first or last slide, never with `loop`.
+- PageUp and PageDown step through the slides, and move focus in the
+  thumbnail strip.
+- `finalFocus` on `Lightbox.Root` chooses where focus goes when the lightbox
+  closes, like Base UI's Dialog `finalFocus`: `false` to leave it alone, a ref,
+  or a function that gets `{ trigger }` (the default target) and returns an
+  element, `true` or `null` for the default, or `false` / `undefined` for
+  none. For example, return the editor a trigger chip sits in. Thanks
+  [@astronautfa](https://github.com/astronautfa) (#138).
+
+### Fixed
+
+- A diagonal swipe between slides no longer starts a pull-to-close.
+- At the first or last slide, a touch during the native overscroll bounce
+  rubber-bands instead of freezing the gallery.
+- Firefox: a mouse wheel no longer starts a pull when another wheel listener
+  on the page reads the event's deltas before the lightbox does.
+
+## [0.1.1] - 2026-12-05
+
+### Fixed
+
+- Navigating to another photo while the open view transition is still running
+  no longer flies the first photo's snapshot over the new one: the open
+  transition is skipped. A `Lightbox.Stage` `morphRef` morph keeps running,
+  since its frame stays put and shows the new photo.
+- Closing after navigating during the open view transition morphs back to the
+  trigger instead of cutting. A leftover `view-transition-name` on the first
+  photo made the browser skip the close, including when Escape followed an
+  arrow key straight away.
+- A kept-mounted viewer (`keepMounted`) no longer keeps a stale
+  `view-transition-name` on a photo after an interrupted open.
+- A controlled close (`open={false}`) during the open view transition no
+  longer leaves `data-ramka-view-transition` and `data-ramka-vt-isolate` on
+  `<html>`. The isolate rule set `view-transition-name: none` on every element,
+  breaking the page's own view transitions.
+- Firefox: an interrupted open no longer leaves extra padding on the slide, or
+  removes the close transition's capture inset before its snapshot.
+
+## [0.1.0] - 2026-11-27
+
+Items are now addressed by a stable `itemId` instead of their position, and
+one `Lightbox.Root` can serve many galleries. This changes the public API; see
+the **Changed** and **Removed** sections to migrate.
+
+### Added
+
+- One `Lightbox.Root` for many galleries (a chat, a feed). Each
+  `Lightbox.Trigger` can pass a `payload`, for example the message whose photos
+  it opens, and the viewer reads it with `useLightboxPayload()`.
+- `Lightbox.VirtualSlides`, a drop-in for `Lightbox.Slides` in galleries too
+  large to mount a slide per photo. Only the slides around the active one are
+  in the DOM; two empty spacers stand in for the rest, so the native
+  scroll-snap track keeps its full length and every snap position. Its
+  children are a function, `(index, itemId) => <Lightbox.Slide>…`, and it
+  needs `itemIds` on `Lightbox.Root` (the whole gallery in viewer order), which
+  is how a photo whose slide isn't mounted can still be opened, counted and
+  navigated to. Appending to `itemIds` while the viewer is open grows the
+  track at the end. Slides must be scrollport-wide (`flex: 0 0 100%`);
+  `ssrSlideShift` is not supported. Props: `preload` and `overscan`.
+
+### Changed
+
+- **Breaking:** items are identified by `itemId`, a stable string, not by
+  their index. Map Triggers and Items from the same array and use your data's
+  id, so prepending photos (infinite scroll, a live feed) no longer shifts the
+  open one, and URL state can carry the photo id directly.
+  - `Lightbox.Trigger` requires `itemId`.
+  - `Lightbox.Item` requires `itemId` alongside `index`.
+  - `Lightbox.Root`'s `value` / `defaultValue` are the active item's `itemId`.
+    `onValueChange(itemId, { index, source })` replaces
+    `onValueChange(index, { source })`, and fires only when the active item
+    changes.
+  - The handle's `open(itemId?, { payload })` and `goTo(itemId)` replace the
+    index forms. `open(itemId)` morphs from that item's mounted Trigger.
+  - `Lightbox.Thumbnail` keeps `index`.
+- `aria-controls` is set only on the Trigger that opened the lightbox.
+- `data-popup-open` and the `open` field of `Lightbox.Trigger`'s render
+  state are now set only on the trigger that opened the lightbox, as Base UI's
+  dialog trigger does. Before, every trigger of the open gallery got them. Use
+  `data-active` to style the trigger of the photo being viewed. Opening and
+  closing no longer re-render every trigger on the page, which delayed the
+  view transition's start in large grids.
+
+### Removed
+
+- **Breaking:** `Lightbox.Trigger`'s `index` prop (use `itemId`), the
+  handle's `triggerId` open option (`open(itemId)` finds the Trigger), and
+  `Lightbox.Root`'s `count` prop. `itemIds`, the gallery's ids in viewer order,
+  replaces `count`; it's only needed to server-render an open lightbox and for
+  `Lightbox.VirtualSlides`.
+- The `--lightbox-morph-radius-trigger`, `--lightbox-morph-radius-item`,
+  `--lightbox-morph-border-radius-from` and
+  `--lightbox-morph-border-radius-to` CSS variables, and their
+  `LightboxDocumentCssVars` members. They were written on `<html>` on every
+  open and close, and in Safari each write restyled the whole page before the
+  view transition could start. Rounded corners still animate in the morph. In
+  the rare case the library hands the morph to the browser's own animation
+  (for example a transform it can't read), corners now stay square for that
+  morph.
+
+- `Lightbox.ThumbnailStrip`'s `selectViewTransition` prop and the
+  `--lightbox-select-vt-duration` / `--lightbox-select-vt-easing` CSS
+  variables. Clicking a thumbnail no longer runs a view transition on
+  `Lightbox.Slides`; the slides jump and the strip scrubs, the same as keyboard
+  and Previous / Next navigation. The injected structural stylesheet no longer
+  includes the `[data-ramka-slides]` `::view-transition-group/old/new(root)`
+  rules that styled that transition.
+
+### Fixed
+
+- Safari: the momentum of a trackpad flick that pulls the lightbox shut no
+  longer scrolls the page once the close view transition ends. A new scroll
+  gesture on the page works straight away.
+- Trackpad: a sideways swipe while the lightbox's open or close view
+  transition is still running no longer triggers the browser's back/forward
+  navigation gesture. The transition's overlay sends every wheel event to
+  `<html>`, past the lightbox's `overscroll-behavior: contain`. For the
+  length of the morph, wheel events are canceled and `<html>` gets
+  `overscroll-behavior-x: none`.
+- Safari: a trackpad swipe begun during the open or close view transition no
+  longer scrolls `Lightbox.Slides` or starts a pull once the transition ends,
+  so the slides no longer jump back and forth as the active slide changes. The
+  rest of that swipe is ignored, as in Chrome and Firefox; a new swipe scrolls
+  immediately.
+- Android Chrome: an open superseded while waiting for the URL bar to settle
+  no longer unmounts the viewer that the newer open or close is using.
+- Trackpad: after a pull-to-dismiss springs back, the lightbox no longer
+  freezes. The pull's leftover momentum is ignored, and that window used to
+  restart on every wheel event, so swiping or pulling again kept
+  `Lightbox.Slides` locked and every pull ignored until the trackpad went
+  quiet. It now ends 50ms after the momentum stops, before the next gesture
+  can begin.
+- Trackpad: the momentum of a gallery swipe that curves downward no longer
+  starts a pull once `Lightbox.Slides` settles. The stream stays the swipe's
+  until it stops, so a pull, or a dismiss, can't start with no fingers on the
+  trackpad.
+- A trackpad pull-to-dismiss that turns sideways no longer scrolls
+  `Lightbox.Slides` in Safari and Firefox. The pull reads wheel events without
+  cancelling them, and unlike Chrome those browsers route the sideways part to
+  the slides. The slides scroller is now `overflow-x: hidden` from the start of
+  the pull until its momentum stops; programmatic navigation still works.
+- Reopening or closing the lightbox soon after a morph no longer freezes the
+  page in Safari before the view transition starts. Each morph used to
+  replace the previous one's keyframes, which restyled the whole page; morphs
+  now get their own keyframe names, and old ones are cleared only after 16
+  morphs.
+- `Lightbox.ThumbnailStrip` no longer jumps and snaps back at the end of a
+  zoom-out on the last slide in Safari. WebKit keeps the zoomed media's
+  overflow in the scroller's `scrollWidth` for a few frames after zoom rests;
+  the strip now waits for that overflow to clear before relinking to scroll.
+- `Lightbox.Slides` no longer lands on another slide when the window is
+  resized or a phone is rotated. After the relayout the browser's own
+  re-centring `scroll` and `scrollend` arrive before ResizeObserver callbacks,
+  and were read against the old slide geometry; deep in a gallery that picked
+  a slide up to a dozen or more away. Slides now notices the viewport size
+  changed when those events arrive and re-measures and re-pins the active
+  slide first.
+- `Lightbox.Content`'s focus trap no longer wraps focus onto an inactive
+  thumbnail. Tabbing past the last control (or Shift+Tabbing past the first)
+  sent focus to the first or last `<button>` in the dialog even when it had
+  `tabindex="-1"`, so it landed on a thumbnail outside the roving tab order.
+  It also skips controls that cannot take focus (disabled, including inside a
+  disabled `<fieldset>`; `display: none` on the control or an ancestor;
+  `visibility: hidden`; or inside an inactive, `inert` item), where the
+  hand-off silently failed. This matches the tabbable rules of Base UI's
+  focus manager.
+- Arrow, Home and End keys in a `Lightbox.ThumbnailStrip` no longer let the
+  browser's focus scroll pan an ancestor scroller (such as `Lightbox.Slides`
+  when the strip sits inside it). The strip positions its own track, so it
+  now focuses the next thumbnail with `preventScroll`.
+
 ## [0.0.2] - 2026-11-09
 
 ### Added
@@ -183,5 +368,9 @@ Initial public release. The API is early (`0.0.x`) and may still change.
 - Dual license: GPL-3.0-only, or a paid proprietary license ([ramka.dev/license](https://ramka.dev/license)). Declare the one in use on `Lightbox.Root` with `license="gpl"` or `license="commercial"`.
 - CycloneDX SBOM shipped as `sbom.cdx.json`. Releases are published from GitHub Actions with npm provenance.
 
+[Unreleased]: https://github.com/arturbien/ramka/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/arturbien/ramka/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/arturbien/ramka/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/arturbien/ramka/compare/v0.0.2...v0.1.0
 [0.0.2]: https://github.com/arturbien/ramka/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/arturbien/ramka/releases/tag/v0.0.1

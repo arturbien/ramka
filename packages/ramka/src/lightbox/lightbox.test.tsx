@@ -45,6 +45,7 @@ import { LightboxStage, useOptionalLightboxStageContext } from './lightbox-stage
 import { LightboxThumbnail } from './lightbox-thumbnail';
 import { LightboxThumbnailGroup } from './lightbox-thumbnail-group';
 import { LightboxTrigger } from './lightbox-trigger';
+import { inertWhen } from '../react-compat';
 import { LightboxMedia } from './lightbox-media';
 import { LightboxZoom, type LightboxZoomRef } from './lightbox-zoom';
 import { useZoomContext } from './lightbox-zoom-context';
@@ -59,7 +60,7 @@ import {
 } from './gesture-math';
 import { computePullTransform } from './pull-math';
 import { WHEEL_PINCH_END_MS } from './use-zoom-gestures';
-import { resetVtTouchGuardForTesting } from './vt-touch-guard';
+import { resetVtInputGuardForTesting } from './vt-input-guard';
 
 // ---------------------------------------------------------------------------
 // Mocks — jsdom lacks matchMedia, getAnimations
@@ -115,7 +116,7 @@ afterEach(() => {
   // VT tests mock startViewTransition with `finished` promises they never
   // resolve, which would leak the morph's document-level touch-pan guard
   // (held until `finished` settles) into subsequent tests.
-  resetVtTouchGuardForTesting();
+  resetVtInputGuardForTesting();
 });
 
 // ---------------------------------------------------------------------------
@@ -138,12 +139,13 @@ function TestLightbox({
   onOpenChangeComplete,
   onValueChange,
   renderPropItems = false,
+  finalFocus,
 }: {
   itemCount?: number;
   defaultOpen?: boolean;
   open?: boolean;
-  defaultValue?: number;
-  value?: number;
+  defaultValue?: string;
+  value?: string;
   loop?: boolean;
   preload?: number;
   viewTransition?: boolean;
@@ -152,11 +154,13 @@ function TestLightbox({
   withCaptions?: boolean;
   onOpenChange?: (open: boolean) => void;
   onOpenChangeComplete?: (open: boolean) => void;
-  onValueChange?: (value: number, metadata: { source: string }) => void;
+  onValueChange?: (value: string, details: { index: number; source: string }) => void;
   renderPropItems?: boolean;
+  finalFocus?: React.ComponentProps<typeof LightboxRoot>['finalFocus'];
 } = {}) {
   return (
     <LightboxRoot
+      finalFocus={finalFocus}
       defaultOpen={defaultOpen}
       open={open}
       defaultValue={defaultValue}
@@ -169,7 +173,7 @@ function TestLightbox({
       onValueChange={onValueChange}
     >
       {Array.from({ length: itemCount }, (_, i) => (
-        <LightboxTrigger key={`t-${i}`} index={i} data-testid={`trigger-${i}`}>
+        <LightboxTrigger key={`t-${i}`} itemId={String(i)} data-testid={`trigger-${i}`}>
           Trigger {i}
         </LightboxTrigger>
       ))}
@@ -183,6 +187,7 @@ function TestLightbox({
               <LightboxItem
                 key={`i-${i}`}
                 index={i}
+                itemId={String(i)}
                 data-testid={`item-${i}`}
                 caption={withCaptions ? `Caption ${i}` : undefined}
               >
@@ -298,7 +303,13 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="מציג תמונות">
               <SlidesHost data-testid="slides" aria-roledescription="קרוסלה" aria-label="תמונות">
-                <LightboxItem index={0} data-testid="item-0" aria-roledescription="שקופית" aria-label="1 מתוך 1">
+                <LightboxItem
+                  index={0}
+                  itemId="0"
+                  data-testid="item-0"
+                  aria-roledescription="שקופית"
+                  aria-label="1 מתוך 1"
+                >
                   Item 0
                 </LightboxItem>
               </SlidesHost>
@@ -331,7 +342,7 @@ describe('Lightbox', () => {
     });
 
     it('active item has aria-hidden="false", inactive has aria-hidden="true"', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} />);
+      render(<TestLightbox defaultOpen defaultValue="0" />);
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
       expect(screen.getByTestId('item-1')).toHaveAttribute('aria-hidden', 'true');
     });
@@ -393,7 +404,9 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="RTL">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -420,7 +433,9 @@ describe('Lightbox', () => {
           <LightboxPortal dir="ltr">
             <LightboxContent data-testid="content" aria-label="Override">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -437,7 +452,9 @@ describe('Lightbox', () => {
             <LightboxPortal container={null}>
               <LightboxContent data-testid="content" aria-label="In place">
                 <SlidesHost>
-                  <LightboxItem index={0}>Item 0</LightboxItem>
+                  <LightboxItem index={0} itemId="0">
+                    Item 0
+                  </LightboxItem>
                 </SlidesHost>
               </LightboxContent>
             </LightboxPortal>
@@ -461,7 +478,9 @@ describe('Lightbox', () => {
             <LightboxPortal container={custom}>
               <LightboxContent data-testid="content" aria-label="Custom">
                 <SlidesHost>
-                  <LightboxItem index={0}>Item 0</LightboxItem>
+                  <LightboxItem index={0} itemId="0">
+                    Item 0
+                  </LightboxItem>
                 </SlidesHost>
               </LightboxContent>
             </LightboxPortal>
@@ -477,11 +496,13 @@ describe('Lightbox', () => {
     it('keepMounted parks Content before the first open', () => {
       render(
         <LightboxRoot>
-          <LightboxTrigger index={0}>Open</LightboxTrigger>
+          <LightboxTrigger itemId="0">Open</LightboxTrigger>
           <LightboxPortal keepMounted>
             <LightboxContent data-testid="content" aria-label="Parked">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -502,7 +523,9 @@ describe('Lightbox', () => {
             <LightboxContent data-testid="content" aria-label="Parked">
               <LightboxClose data-testid="close">Close</LightboxClose>
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -531,7 +554,9 @@ describe('Lightbox', () => {
             <LightboxBackdrop data-testid="backdrop" />
             <LightboxContent data-testid="content" aria-label="Parked">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -546,7 +571,6 @@ describe('Lightbox', () => {
       expect(screen.getByTestId('content')).toHaveAttribute('data-closed');
       expect(screen.getByTestId('content')).not.toHaveAttribute('data-open');
     });
-
   });
 
   // ---------------------------------------------------------------------------
@@ -561,7 +585,9 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" onClick={onClick}>
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -585,8 +611,12 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" onKeyDown={onKeyDown}>
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
-                <LightboxItem index={1}>Item 1</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
+                <LightboxItem index={1} itemId="1">
+                  Item 1
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -594,7 +624,7 @@ describe('Lightbox', () => {
       );
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
       expect(onKeyDown).toHaveBeenCalledTimes(1);
-      expect(onValueChange).toHaveBeenCalledWith(1, { source: 'keyboard' });
+      expect(onValueChange).toHaveBeenCalledWith('1', { index: 1, source: 'keyboard' });
     });
 
     it('preserves internal attributes while passing through consumer props', () => {
@@ -603,7 +633,9 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" data-custom="x">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -667,20 +699,24 @@ describe('Lightbox', () => {
       function TwoLightboxes() {
         return (
           <>
-            <LightboxRoot defaultOpen defaultValue={0}>
+            <LightboxRoot defaultOpen defaultValue="0">
               <LightboxPortal>
                 <LightboxContent data-testid="content-a" aria-label="Lightbox A">
                   <SlidesHost>
-                    <LightboxItem index={0}>A0</LightboxItem>
+                    <LightboxItem index={0} itemId="0">
+                      A0
+                    </LightboxItem>
                   </SlidesHost>
                 </LightboxContent>
               </LightboxPortal>
             </LightboxRoot>
-            <LightboxRoot defaultOpen defaultValue={0}>
+            <LightboxRoot defaultOpen defaultValue="0">
               <LightboxPortal>
                 <LightboxContent data-testid="content-b" aria-label="Lightbox B">
                   <SlidesHost>
-                    <LightboxItem index={0}>B0</LightboxItem>
+                    <LightboxItem index={0} itemId="0">
+                      B0
+                    </LightboxItem>
                   </SlidesHost>
                 </LightboxContent>
               </LightboxPortal>
@@ -719,7 +755,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Drag dismiss guard">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img data-testid="media" src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -811,14 +847,14 @@ describe('Lightbox', () => {
 
   describe('active index and navigation', () => {
     it('defaultValue sets the initial active item', () => {
-      render(<TestLightbox defaultOpen defaultValue={2} />);
+      render(<TestLightbox defaultOpen defaultValue="2" />);
       expect(screen.getByTestId('item-2')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('controlled value prop drives active index', () => {
-      const { rerender } = render(<TestLightbox defaultOpen value={0} onValueChange={noop} />);
+      const { rerender } = render(<TestLightbox defaultOpen value="0" onValueChange={noop} />);
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
-      rerender(<TestLightbox defaultOpen value={2} onValueChange={noop} />);
+      rerender(<TestLightbox defaultOpen value="2" onValueChange={noop} />);
       expect(screen.getByTestId('item-2')).toHaveAttribute('aria-hidden', 'false');
     });
 
@@ -826,82 +862,91 @@ describe('Lightbox', () => {
       const spy = vi.fn();
       render(<TestLightbox defaultOpen onValueChange={spy} />);
       fireEvent.click(screen.getByTestId('next'));
-      expect(spy).toHaveBeenCalledWith(1, { source: 'button' });
+      expect(spy).toHaveBeenCalledWith('1', { index: 1, source: 'button' });
     });
 
     it('Previous button navigates backward', () => {
-      render(<TestLightbox defaultOpen defaultValue={1} />);
+      render(<TestLightbox defaultOpen defaultValue="1" />);
       fireEvent.click(screen.getByTestId('prev'));
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('Next button navigates forward', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} />);
+      render(<TestLightbox defaultOpen defaultValue="0" />);
       fireEvent.click(screen.getByTestId('next'));
       expect(screen.getByTestId('item-1')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('Previous is disabled at index 0 when loop=false', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} />);
+      render(<TestLightbox defaultOpen defaultValue="0" />);
       expect(screen.getByTestId('prev')).toBeDisabled();
     });
 
     it('Next is disabled at last index when loop=false', () => {
-      render(<TestLightbox defaultOpen defaultValue={2} itemCount={3} />);
+      render(<TestLightbox defaultOpen defaultValue="2" itemCount={3} />);
       expect(screen.getByTestId('next')).toBeDisabled();
     });
 
     it('Previous wraps to last when loop=true', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} loop />);
+      render(<TestLightbox defaultOpen defaultValue="0" loop />);
       fireEvent.click(screen.getByTestId('prev'));
       expect(screen.getByTestId('item-2')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('Next wraps to first when loop=true', () => {
-      render(<TestLightbox defaultOpen defaultValue={2} loop />);
+      render(<TestLightbox defaultOpen defaultValue="2" loop />);
       fireEvent.click(screen.getByTestId('next'));
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('ArrowRight in Content navigates forward', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} />);
+      render(<TestLightbox defaultOpen defaultValue="0" />);
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
       expect(screen.getByTestId('item-1')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('ArrowLeft in Content navigates backward', () => {
-      render(<TestLightbox defaultOpen defaultValue={1} />);
+      render(<TestLightbox defaultOpen defaultValue="1" />);
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowLeft' });
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('Home key navigates to first item', () => {
-      render(<TestLightbox defaultOpen defaultValue={2} />);
+      render(<TestLightbox defaultOpen defaultValue="2" />);
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'Home' });
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('End key navigates to last item', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} />);
+      render(<TestLightbox defaultOpen defaultValue="0" />);
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'End' });
       expect(screen.getByTestId('item-2')).toHaveAttribute('aria-hidden', 'false');
     });
 
+    it('PageDown and PageUp step one item in index order', () => {
+      render(<TestLightbox defaultOpen defaultValue="0" />);
+      const content = screen.getByTestId('content');
+      fireEvent.keyDown(content, { key: 'PageDown' });
+      expect(screen.getByTestId('item-1')).toHaveAttribute('aria-hidden', 'false');
+      fireEvent.keyDown(content, { key: 'PageUp' });
+      expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
+    });
+
     it('arrow keys respect loop boundaries', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} loop={false} />);
+      render(<TestLightbox defaultOpen defaultValue="0" loop={false} />);
       fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowLeft' });
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('ArrowRight on Content still navigates when Stage is mounted (default dialog focus)', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Stage focus test">
               <LightboxStage data-testid="stage">
                 <SlidesHost preload={1}>
                   {Array.from({ length: 3 }, (_, i) => (
-                    <LightboxItem key={`i-${i}`} index={i} data-testid={`item-${i}`}>
+                    <LightboxItem key={`i-${i}`} index={i} itemId={String(i)} data-testid={`item-${i}`}>
                       Item {i}
                     </LightboxItem>
                   ))}
@@ -921,13 +966,13 @@ describe('Lightbox', () => {
 
     it('arrow keys inside Stage navigate the gallery', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Stage nav test">
               <LightboxStage data-testid="stage">
                 <SlidesHost preload={1}>
                   {Array.from({ length: 3 }, (_, i) => (
-                    <LightboxItem key={`i-${i}`} index={i} data-testid={`item-${i}`}>
+                    <LightboxItem key={`i-${i}`} index={i} itemId={String(i)} data-testid={`item-${i}`}>
                       Item {i}
                     </LightboxItem>
                   ))}
@@ -947,13 +992,13 @@ describe('Lightbox', () => {
 
     it('arrow keys outside Stage (sidebar) do not navigate the gallery', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Stage sidebar test">
               <LightboxStage data-testid="stage">
                 <SlidesHost preload={1}>
                   {Array.from({ length: 3 }, (_, i) => (
-                    <LightboxItem key={`i-${i}`} index={i} data-testid={`item-${i}`}>
+                    <LightboxItem key={`i-${i}`} index={i} itemId={String(i)} data-testid={`item-${i}`}>
                       Item {i}
                     </LightboxItem>
                   ))}
@@ -980,7 +1025,9 @@ describe('Lightbox', () => {
             <LightboxContent data-testid="content" aria-label="Stage escape test">
               <LightboxStage>
                 <SlidesHost>
-                  <LightboxItem index={0}>Item</LightboxItem>
+                  <LightboxItem index={0} itemId="0">
+                    Item
+                  </LightboxItem>
                 </SlidesHost>
               </LightboxStage>
               <aside data-testid="sidebar" tabIndex={0}>
@@ -1000,8 +1047,8 @@ describe('Lightbox', () => {
       // calls preventDefault on the arrow key before it bubbles to Content, so
       // Content must not also navigate (single keyboard authority).
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
-          <LightboxTrigger index={0}>Trigger 0</LightboxTrigger>
+        <LightboxRoot defaultOpen defaultValue="0">
+          <LightboxTrigger itemId="0">Trigger 0</LightboxTrigger>
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Dedupe test">
               <div
@@ -1012,7 +1059,7 @@ describe('Lightbox', () => {
               >
                 <SlidesHost preload={1}>
                   {Array.from({ length: 3 }, (_, i) => (
-                    <LightboxItem key={`i-${i}`} index={i} data-testid={`item-${i}`}>
+                    <LightboxItem key={`i-${i}`} index={i} itemId={String(i)} data-testid={`item-${i}`}>
                       Item {i}
                     </LightboxItem>
                   ))}
@@ -1054,13 +1101,13 @@ describe('Lightbox', () => {
       }
 
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Portal key test">
               <PortaledMenuItem />
               <SlidesHost preload={1}>
                 {Array.from({ length: 3 }, (_, i) => (
-                  <LightboxItem key={`i-${i}`} index={i} data-testid={`item-${i}`}>
+                  <LightboxItem key={`i-${i}`} index={i} itemId={String(i)} data-testid={`item-${i}`}>
                     Item {i}
                   </LightboxItem>
                 ))}
@@ -1128,14 +1175,150 @@ describe('Lightbox', () => {
     });
   });
 
+  describe('finalFocus', () => {
+    let added: HTMLElement[] = [];
+    const addToBody = <T extends HTMLElement>(el: T): T => {
+      document.body.append(el);
+      added.push(el);
+      return el;
+    };
+    afterEach(() => {
+      for (const el of added) el.remove();
+      added = [];
+    });
+
+    const open = async () => {
+      fireEvent.click(screen.getByTestId('trigger-0'));
+      await flushMicrotasks();
+    };
+    const close = async () => {
+      fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+      await act(async () => {
+        await new Promise((r) => requestAnimationFrame(() => r(null)));
+      });
+    };
+    const closeWithEscape = async () => {
+      await open();
+      await close();
+    };
+
+    it('focuses the element a function returns, given the default trigger', async () => {
+      const editor = addToBody(document.createElement('div'));
+      editor.tabIndex = -1;
+      const focusSpy = vi.spyOn(editor, 'focus');
+      const finalFocus = vi.fn(() => editor);
+      render(<TestLightbox finalFocus={finalFocus} />);
+
+      await closeWithEscape();
+
+      expect(finalFocus).toHaveBeenCalledTimes(1);
+      expect(finalFocus).toHaveBeenCalledWith({ trigger: screen.getByTestId('trigger-0') });
+      expect(document.activeElement).toBe(editor);
+      // The keyboard close still asks for a focus ring, on the element that got focus.
+      expect(focusSpy.mock.calls[focusSpy.mock.calls.length - 1]?.[0]).toMatchObject({
+        preventScroll: true,
+        focusVisible: true,
+      });
+    });
+
+    it.each([
+      ['true', true],
+      ['null', null],
+    ] as const)('falls back to the trigger when a function returns %s', async (_, result) => {
+      render(<TestLightbox finalFocus={() => result} />);
+
+      await closeWithEscape();
+
+      expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
+    });
+
+    it.each([
+      ['false', false],
+      ['a function returning undefined', () => undefined],
+    ] as const)('leaves focus alone for %s', async (_, finalFocus) => {
+      render(<TestLightbox finalFocus={finalFocus} />);
+      const triggerFocus = vi.spyOn(screen.getByTestId('trigger-0'), 'focus');
+
+      await open();
+      expect(screen.getByTestId('content').contains(document.activeElement)).toBe(true);
+      await close();
+
+      expect(triggerFocus).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    const renderWithoutTrigger = async (finalFocus: React.ComponentProps<typeof LightboxRoot>['finalFocus']) => {
+      render(
+        <LightboxRoot defaultOpen defaultValue="0" finalFocus={finalFocus}>
+          <LightboxPortal>
+            <LightboxContent data-testid="content" aria-label="No trigger">
+              <SlidesHost>
+                <LightboxItem index={0} itemId="0">
+                  <img src="a.jpg" alt="a" />
+                </LightboxItem>
+              </SlidesHost>
+            </LightboxContent>
+          </LightboxPortal>
+        </LightboxRoot>,
+      );
+      await flushMicrotasks();
+    };
+
+    it('passes trigger: null when no trigger is mounted, so the app can pick a fallback', async () => {
+      const fallback = addToBody(document.createElement('button'));
+      const finalFocus = vi.fn(({ trigger }: { trigger: HTMLElement | null }) => trigger ?? fallback);
+      await renderWithoutTrigger(finalFocus);
+
+      await close();
+
+      expect(finalFocus).toHaveBeenCalledWith({ trigger: null });
+      expect(document.activeElement).toBe(fallback);
+    });
+
+    it('does not move focus for a detached target when no trigger is mounted', async () => {
+      await renderWithoutTrigger(() => document.createElement('button'));
+
+      await close();
+
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('focuses a ref, or the trigger while the ref is empty', async () => {
+      const target = addToBody(document.createElement('button'));
+      const ref = { current: target as HTMLElement | null };
+      render(<TestLightbox finalFocus={ref} />);
+
+      await closeWithEscape();
+      expect(document.activeElement).toBe(target);
+
+      ref.current = null;
+      await closeWithEscape();
+      expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
+    });
+
+    it('falls back to the trigger when the target is no longer in the document', async () => {
+      const detached = document.createElement('button');
+      const { unmount } = render(<TestLightbox finalFocus={() => detached} />);
+
+      await closeWithEscape();
+      expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
+      unmount();
+
+      render(<TestLightbox finalFocus={{ current: detached }} />);
+
+      await closeWithEscape();
+      expect(document.activeElement).toBe(screen.getByTestId('trigger-0'));
+    });
+  });
+
   describe('focus containment', () => {
     it('slides expose no focusable region, so inert can never strand focus', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Non-focusable slide test">
               <SlidesHost>
-                <LightboxItem index={0} data-testid="item-0">
+                <LightboxItem index={0} itemId="0" data-testid="item-0">
                   <LightboxZoom maxZoom={4}>
                     <img src="a.jpg" alt="a" />
                   </LightboxZoom>
@@ -1154,14 +1337,14 @@ describe('Lightbox', () => {
 
     it('marks inactive slides inert and exposes only the active one', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Inert slide test">
               <SlidesHost>
-                <LightboxItem index={0} data-testid="item-0">
+                <LightboxItem index={0} itemId="0" data-testid="item-0">
                   <img src="a.jpg" alt="a" />
                 </LightboxItem>
-                <LightboxItem index={1} data-testid="item-1">
+                <LightboxItem index={1} itemId="1" data-testid="item-1">
                   <img src="b.jpg" alt="b" />
                 </LightboxItem>
               </SlidesHost>
@@ -1178,12 +1361,12 @@ describe('Lightbox', () => {
 
     it('pulls focus back into the dialog if it escapes (e.g. a focusable control inside an inert slide)', async () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Containment test">
               <SlidesHost preload={2}>
                 {Array.from({ length: 3 }, (_, i) => (
-                  <LightboxItem key={`i-${i}`} index={i} data-testid={`item-${i}`}>
+                  <LightboxItem key={`i-${i}`} index={i} itemId={String(i)} data-testid={`item-${i}`}>
                     {/* A consumer-provided focusable control inside a slide. */}
                     <button data-testid={`btn-${i}`} type="button">
                       Slide {i}
@@ -1212,7 +1395,7 @@ describe('Lightbox', () => {
 
     it('focus guards are tabbable, carry no aria-hidden, and wrap focus in both directions', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Guard test">
               <button data-testid="first" type="button">
@@ -1245,9 +1428,56 @@ describe('Lightbox', () => {
       expect(document.activeElement).toBe(screen.getByTestId('last'));
     });
 
+    it('focus guards skip tabindex="-1", disabled, hidden, and inert controls', () => {
+      render(
+        <LightboxRoot defaultOpen defaultValue="0">
+          <LightboxPortal>
+            <LightboxContent data-testid="content" aria-label="Guard skip test">
+              <button type="button" tabIndex={-1}>
+                Roving tab
+              </button>
+              <button type="button" style={{ display: 'none' }}>
+                Hidden
+              </button>
+              <div style={{ display: 'none' }}>
+                <button type="button">Hidden parent</button>
+              </div>
+              <fieldset disabled>
+                <button type="button">Disabled fieldset</button>
+              </fieldset>
+              <div {...inertWhen(true)}>
+                <button type="button">Inactive item</button>
+              </div>
+              <button data-testid="first" type="button">
+                First
+              </button>
+              <button data-testid="last" type="button">
+                Last
+              </button>
+              <button type="button" style={{ visibility: 'hidden' }}>
+                Invisible
+              </button>
+              <button type="button" tabIndex={-1}>
+                Roving tab
+              </button>
+            </LightboxContent>
+          </LightboxPortal>
+        </LightboxRoot>,
+      );
+
+      const [before, after] = Array.from(document.querySelectorAll<HTMLElement>('[data-focus-guard]')) as [
+        HTMLElement,
+        HTMLElement,
+      ];
+      fireEvent.focus(after);
+      expect(document.activeElement).toBe(screen.getByTestId('first'));
+      fireEvent.focus(before);
+      expect(document.activeElement).toBe(screen.getByTestId('last'));
+    });
+
     it('allows focus to stay in a portaled overlay outside the dialog subtree', async () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Portaled overlay test">
               <button data-testid="in-dialog" type="button">
@@ -1283,7 +1513,7 @@ describe('Lightbox', () => {
 
   describe('item rendering and preload', () => {
     it('only active + preload neighbors are in the DOM', () => {
-      render(<TestLightbox defaultOpen defaultValue={1} itemCount={5} preload={1} />);
+      render(<TestLightbox defaultOpen defaultValue="1" itemCount={5} preload={1} />);
       expect(screen.getByTestId('item-0')).toBeInTheDocument();
       expect(screen.getByTestId('item-1')).toBeInTheDocument();
       expect(screen.getByTestId('item-2')).toBeInTheDocument();
@@ -1292,13 +1522,13 @@ describe('Lightbox', () => {
     });
 
     it('items outside preload window are not rendered', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} itemCount={5} preload={0} />);
+      render(<TestLightbox defaultOpen defaultValue="0" itemCount={5} preload={0} />);
       expect(screen.getByTestId('item-0')).toBeInTheDocument();
       expect(screen.queryByTestId('item-1')).toBeNull();
     });
 
     it('preload=0 renders only the active item', () => {
-      render(<TestLightbox defaultOpen defaultValue={2} itemCount={5} preload={0} />);
+      render(<TestLightbox defaultOpen defaultValue="2" itemCount={5} preload={0} />);
       expect(screen.getByTestId('item-2')).toBeInTheDocument();
       expect(screen.queryByTestId('item-0')).toBeNull();
       expect(screen.queryByTestId('item-1')).toBeNull();
@@ -1307,7 +1537,7 @@ describe('Lightbox', () => {
     });
 
     it('preload=2 renders 5 items centered on active', () => {
-      render(<TestLightbox defaultOpen defaultValue={3} itemCount={7} preload={2} />);
+      render(<TestLightbox defaultOpen defaultValue="3" itemCount={7} preload={2} />);
       expect(screen.queryByTestId('item-0')).toBeNull();
       expect(screen.getByTestId('item-1')).toBeInTheDocument();
       expect(screen.getByTestId('item-2')).toBeInTheDocument();
@@ -1318,14 +1548,14 @@ describe('Lightbox', () => {
     });
 
     it('render-prop children receive { active, visible } state', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} renderPropItems />);
+      render(<TestLightbox defaultOpen defaultValue="0" renderPropItems />);
       const activeItem = screen.getByTestId('render-prop-0');
       expect(activeItem).toHaveAttribute('data-active', 'true');
       expect(activeItem).toHaveAttribute('data-visible', 'true');
     });
 
     it('render-prop active is true only for active item', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} renderPropItems />);
+      render(<TestLightbox defaultOpen defaultValue="0" renderPropItems />);
       const activeItem = screen.getByTestId('render-prop-0');
       const inactiveItem = screen.getByTestId('render-prop-1');
       expect(activeItem).toHaveAttribute('data-active', 'true');
@@ -1348,7 +1578,7 @@ describe('Lightbox', () => {
             </button>
             <LightboxRoot defaultOpen>
               {Array.from({ length: count }, (_, i) => (
-                <LightboxTrigger key={i} index={i}>
+                <LightboxTrigger key={i} itemId={String(i)}>
                   T{i}
                 </LightboxTrigger>
               ))}
@@ -1356,7 +1586,7 @@ describe('Lightbox', () => {
                 <LightboxContent aria-label="Dynamic test" data-testid="content">
                   <SlidesHost preload={count}>
                     {Array.from({ length: count }, (_, i) => (
-                      <LightboxItem key={i} index={i}>
+                      <LightboxItem key={i} index={i} itemId={String(i)}>
                         Item {i}
                       </LightboxItem>
                     ))}
@@ -1382,7 +1612,7 @@ describe('Lightbox', () => {
 
   describe('preload with loop', () => {
     it('at index 0 with loop, last item is within preload distance', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} itemCount={5} preload={1} loop />);
+      render(<TestLightbox defaultOpen defaultValue="0" itemCount={5} preload={1} loop />);
       expect(screen.getByTestId('item-0')).toBeInTheDocument();
       expect(screen.getByTestId('item-1')).toBeInTheDocument();
       expect(screen.getByTestId('item-4')).toBeInTheDocument();
@@ -1391,7 +1621,7 @@ describe('Lightbox', () => {
     });
 
     it('at last index with loop, first item is within preload distance', () => {
-      render(<TestLightbox defaultOpen defaultValue={4} itemCount={5} preload={1} loop />);
+      render(<TestLightbox defaultOpen defaultValue="4" itemCount={5} preload={1} loop />);
       expect(screen.getByTestId('item-4')).toBeInTheDocument();
       expect(screen.getByTestId('item-3')).toBeInTheDocument();
       expect(screen.getByTestId('item-0')).toBeInTheDocument();
@@ -1400,7 +1630,7 @@ describe('Lightbox', () => {
     });
 
     it('circular distance calculation is correct with preload=2', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} itemCount={6} preload={2} loop />);
+      render(<TestLightbox defaultOpen defaultValue="0" itemCount={6} preload={2} loop />);
       expect(screen.getByTestId('item-0')).toBeInTheDocument();
       expect(screen.getByTestId('item-1')).toBeInTheDocument();
       expect(screen.getByTestId('item-2')).toBeInTheDocument();
@@ -1416,23 +1646,23 @@ describe('Lightbox', () => {
 
   describe('caption and counter', () => {
     it('caption displays the active item caption text', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} withCaptions />);
+      render(<TestLightbox defaultOpen defaultValue="0" withCaptions />);
       expect(screen.getByTestId('caption').textContent).toBe('Caption 0');
     });
 
     it('caption updates when navigating', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} withCaptions />);
+      render(<TestLightbox defaultOpen defaultValue="0" withCaptions />);
       fireEvent.click(screen.getByTestId('next'));
       expect(screen.getByTestId('caption').textContent).toBe('Caption 1');
     });
 
     it('caption renders nothing when no caption is set', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} />);
+      render(<TestLightbox defaultOpen defaultValue="0" />);
       expect(screen.getByTestId('caption').textContent).toBe('');
     });
 
     it('caption has data-has-caption only when caption exists', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} withCaptions />);
+      render(<TestLightbox defaultOpen defaultValue="0" withCaptions />);
       expect(screen.getByTestId('caption')).toHaveAttribute('data-has-caption');
     });
 
@@ -1442,12 +1672,12 @@ describe('Lightbox', () => {
       // caption region until hydration.
       const { renderToString } = await import('react-dom/server');
       const ui = (fallback?: React.ReactNode) => (
-        <LightboxRoot defaultOpen defaultValue={1}>
+        <LightboxRoot defaultOpen defaultValue="1">
           <LightboxPortal container={null}>
             <LightboxContent aria-label="Test">
               <SlidesHost>
                 {Array.from({ length: 3 }, (_, i) => (
-                  <LightboxItem key={i} index={i} caption={`Caption ${i}`}>
+                  <LightboxItem key={i} index={i} itemId={String(i)} caption={`Caption ${i}`}>
                     Item {i}
                   </LightboxItem>
                 ))}
@@ -1465,14 +1695,16 @@ describe('Lightbox', () => {
 
     it('caption fallback yields to the registry once any item has registered', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0}>
+        <LightboxRoot defaultOpen defaultValue="0">
           <LightboxPortal>
             <LightboxContent aria-label="Test">
               <SlidesHost>
-                <LightboxItem index={0} caption="Registered caption">
+                <LightboxItem index={0} itemId="0" caption="Registered caption">
                   Item 0
                 </LightboxItem>
-                <LightboxItem index={1}>Item 1</LightboxItem>
+                <LightboxItem index={1} itemId="1">
+                  Item 1
+                </LightboxItem>
               </SlidesHost>
               <LightboxCaption data-testid="fallback-caption">Stale fallback</LightboxCaption>
               <LightboxNext data-testid="fallback-next">Next</LightboxNext>
@@ -1492,11 +1724,11 @@ describe('Lightbox', () => {
     it('caption updates reactively when the active item caption changes without navigating', () => {
       function CaptionWrapper({ text }: { text: string }) {
         return (
-          <LightboxRoot defaultOpen defaultValue={0}>
+          <LightboxRoot defaultOpen defaultValue="0">
             <LightboxPortal>
               <LightboxContent aria-label="Reactive caption test">
                 <SlidesHost>
-                  <LightboxItem index={0} caption={text}>
+                  <LightboxItem index={0} itemId="0" caption={text}>
                     Item 0
                   </LightboxItem>
                 </SlidesHost>
@@ -1517,18 +1749,18 @@ describe('Lightbox', () => {
     });
 
     it('counter displays "1 / N" format', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} itemCount={5} />);
+      render(<TestLightbox defaultOpen defaultValue="0" itemCount={5} />);
       expect(screen.getByTestId('counter').textContent).toBe('1 / 5');
     });
 
     it('counter render-prop receives { current, total }', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={2}>
+        <LightboxRoot defaultOpen defaultValue="2">
           <LightboxPortal>
             <LightboxContent aria-label="Test">
               <SlidesHost>
                 {Array.from({ length: 4 }, (_, i) => (
-                  <LightboxItem key={i} index={i}>
+                  <LightboxItem key={i} index={i} itemId={String(i)}>
                     Item {i}
                   </LightboxItem>
                 ))}
@@ -1543,19 +1775,20 @@ describe('Lightbox', () => {
       expect(screen.getByTestId('counter').textContent).toBe('3 of 4');
     });
 
-    it('paints the `count` fallback on the server, where items cannot register', async () => {
+    it('paints the `itemIds` fallback on the server, where items cannot register', async () => {
       // Item registration is an effect — it never runs during server
-      // rendering, so without the fallback an SSR-open page paints the
-      // counter as "6 / 0" and (loop off) boundary-disables Next until
-      // hydration. `count` is what makes that first paint correct.
+      // rendering, so without the fallback an SSR-open page can't place
+      // `defaultValue`: it paints the first item as "1 / 0" and (loop off)
+      // boundary-disables Next until hydration. `itemIds` is what makes that
+      // first paint correct.
       const { renderToString } = await import('react-dom/server');
-      const ui = (count?: number) => (
-        <LightboxRoot defaultOpen defaultValue={5} count={count}>
+      const ui = (itemIds?: readonly string[]) => (
+        <LightboxRoot defaultOpen defaultValue="5" itemIds={itemIds}>
           <LightboxPortal container={null}>
             <LightboxContent aria-label="Test">
               <SlidesHost>
                 {Array.from({ length: 12 }, (_, i) => (
-                  <LightboxItem key={i} index={i}>
+                  <LightboxItem key={i} index={i} itemId={String(i)}>
                     Item {i}
                   </LightboxItem>
                 ))}
@@ -1567,24 +1800,24 @@ describe('Lightbox', () => {
         </LightboxRoot>
       );
 
-      const withCount = renderToString(ui(12));
-      expect(withCount).toContain('6 / 12');
-      expect(withCount).not.toContain('disabled');
+      const withItemIds = renderToString(ui(Array.from({ length: 12 }, (_, i) => String(i))));
+      expect(withItemIds).toContain('6 / 12');
+      expect(withItemIds).not.toContain('disabled');
 
-      // The pre-`count` baseline this guards against.
-      const withoutCount = renderToString(ui());
-      expect(withoutCount).toContain('6 / 0');
-      expect(withoutCount).toContain('disabled');
+      // The baseline this guards against.
+      const withoutItemIds = renderToString(ui());
+      expect(withoutItemIds).toContain('1 / 0');
+      expect(withoutItemIds).toContain('disabled');
     });
 
-    it('ignores `count` once mounted items have registered', () => {
+    it('ignores `itemIds` once mounted items have registered', () => {
       render(
-        <LightboxRoot defaultOpen defaultValue={0} count={99}>
+        <LightboxRoot defaultOpen defaultValue="0" itemIds={Array.from({ length: 99 }, (_, i) => String(i))}>
           <LightboxPortal>
             <LightboxContent aria-label="Test">
               <SlidesHost>
                 {Array.from({ length: 4 }, (_, i) => (
-                  <LightboxItem key={i} index={i}>
+                  <LightboxItem key={i} index={i} itemId={String(i)}>
                     Item {i}
                   </LightboxItem>
                 ))}
@@ -1605,34 +1838,42 @@ describe('Lightbox', () => {
 
   describe('thumbnail navigation', () => {
     it('clicking a thumbnail changes the active index', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} withThumbnails />);
+      render(<TestLightbox defaultOpen defaultValue="0" withThumbnails />);
       fireEvent.click(screen.getByTestId('thumb-2'));
       expect(screen.getByTestId('item-2')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('active thumbnail has aria-selected="true" and tabIndex=0', () => {
-      render(<TestLightbox defaultOpen defaultValue={1} withThumbnails />);
+      render(<TestLightbox defaultOpen defaultValue="1" withThumbnails />);
       const active = screen.getByTestId('thumb-1');
       expect(active).toHaveAttribute('aria-selected', 'true');
       expect(active).toHaveAttribute('tabindex', '0');
     });
 
     it('inactive thumbnails have aria-selected="false" and tabIndex=-1', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} withThumbnails />);
+      render(<TestLightbox defaultOpen defaultValue="0" withThumbnails />);
       const inactive = screen.getByTestId('thumb-1');
       expect(inactive).toHaveAttribute('aria-selected', 'false');
       expect(inactive).toHaveAttribute('tabindex', '-1');
     });
 
     it('ArrowRight in ThumbnailGroup navigates between thumbnails', () => {
-      render(<TestLightbox defaultOpen defaultValue={0} withThumbnails />);
+      render(<TestLightbox defaultOpen defaultValue="0" withThumbnails />);
       screen.getByTestId('thumb-0').focus();
       fireEvent.keyDown(screen.getByTestId('thumb-group'), { key: 'ArrowRight' });
       expect(document.activeElement).toBe(screen.getByTestId('thumb-1'));
     });
 
+    it('a plain ThumbnailGroup keeps the browser focus scroll', () => {
+      render(<TestLightbox defaultOpen defaultValue="0" withThumbnails />);
+      screen.getByTestId('thumb-0').focus();
+      const focus = vi.spyOn(screen.getByTestId('thumb-1'), 'focus');
+      fireEvent.keyDown(screen.getByTestId('thumb-group'), { key: 'ArrowRight' });
+      expect(focus).toHaveBeenCalledWith({ preventScroll: false });
+    });
+
     it('Home/End in ThumbnailGroup jump to first/last', () => {
-      render(<TestLightbox defaultOpen defaultValue={1} withThumbnails />);
+      render(<TestLightbox defaultOpen defaultValue="1" withThumbnails />);
       screen.getByTestId('thumb-1').focus();
       fireEvent.keyDown(screen.getByTestId('thumb-group'), { key: 'End' });
       expect(document.activeElement).toBe(screen.getByTestId('thumb-2'));
@@ -1641,7 +1882,7 @@ describe('Lightbox', () => {
     });
 
     it('loop wrapping works in ThumbnailGroup', () => {
-      render(<TestLightbox defaultOpen defaultValue={2} withThumbnails loop />);
+      render(<TestLightbox defaultOpen defaultValue="2" withThumbnails loop />);
       screen.getByTestId('thumb-2').focus();
       fireEvent.keyDown(screen.getByTestId('thumb-group'), { key: 'ArrowRight' });
       expect(document.activeElement).toBe(screen.getByTestId('thumb-0'));
@@ -1698,10 +1939,10 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Test">
               <SlidesHost>
-                <LightboxItem index={0} data-testid="item-0">
+                <LightboxItem index={0} itemId="0" data-testid="item-0">
                   Item 0
                 </LightboxItem>
-                <LightboxItem index={1} data-testid="item-1">
+                <LightboxItem index={1} itemId="1" data-testid="item-1">
                   Item 1
                 </LightboxItem>
               </SlidesHost>
@@ -1710,10 +1951,10 @@ describe('Lightbox', () => {
         </LightboxRoot>,
       );
       expect(handle.isOpen).toBe(false);
-      act(() => handle.open(1));
+      act(() => handle.open('1'));
       expect(handle.isOpen).toBe(true);
       expect(screen.getByTestId('item-1')).toHaveAttribute('aria-hidden', 'false');
-      act(() => handle.goTo(0));
+      act(() => handle.goTo('0'));
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
       act(() => handle.close());
       expect(handle.isOpen).toBe(false);
@@ -1726,7 +1967,9 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Test">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -1737,30 +1980,33 @@ describe('Lightbox', () => {
       expect(screen.getByTestId('content')).toBeInTheDocument();
     });
 
-    it('handle.open(index, { triggerId }) associates the opening trigger', () => {
+    it('two Triggers sharing an itemId: the clicked one is the opener', () => {
       const handle = createHandle();
-      const onValueChange = vi.fn();
       render(
-        <LightboxRoot handle={handle} onValueChange={onValueChange}>
-          <LightboxTrigger index={0} id="hero-a" data-testid="trigger-a">
+        <LightboxRoot handle={handle}>
+          <LightboxTrigger itemId="0" id="hero-a" data-testid="trigger-a">
             A
           </LightboxTrigger>
-          <LightboxTrigger index={0} id="hero-b" data-testid="trigger-b">
+          <LightboxTrigger itemId="0" id="hero-b" data-testid="trigger-b">
             B
           </LightboxTrigger>
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Test">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
         </LightboxRoot>,
       );
-      act(() => handle.open(0, { triggerId: 'hero-b' }));
+      fireEvent.click(screen.getByTestId('trigger-b'));
       expect(screen.getByTestId('content')).toBeInTheDocument();
-      expect(onValueChange).toHaveBeenCalledWith(0, { source: 'imperative' });
-      expect(screen.getByTestId('trigger-b')).toHaveAttribute('data-active');
+      expect(screen.getByTestId('trigger-b')).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByTestId('trigger-b')).toHaveAttribute('aria-controls', screen.getByTestId('content').id);
+      expect(screen.getByTestId('trigger-a')).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByTestId('trigger-a')).not.toHaveAttribute('aria-controls');
     });
 
     it('detached Trigger with handle opens the Root', () => {
@@ -1768,14 +2014,16 @@ describe('Lightbox', () => {
       function Demo() {
         return (
           <>
-            <LightboxTrigger handle={handle} id="detached" index={0} data-testid="detached-trigger">
+            <LightboxTrigger handle={handle} id="detached" itemId="0" data-testid="detached-trigger">
               Open
             </LightboxTrigger>
             <LightboxRoot handle={handle}>
               <LightboxPortal>
                 <LightboxContent data-testid="content" aria-label="Test">
                   <SlidesHost>
-                    <LightboxItem index={0}>Item 0</LightboxItem>
+                    <LightboxItem index={0} itemId="0">
+                      Item 0
+                    </LightboxItem>
                   </SlidesHost>
                 </LightboxContent>
               </LightboxPortal>
@@ -1792,22 +2040,22 @@ describe('Lightbox', () => {
       expect(screen.getByTestId('detached-trigger')).toHaveAttribute('data-active');
     });
 
-    it('handle.open with triggerId associates a detached Trigger', () => {
+    it('handle.open(itemId) marks a detached Trigger with that itemId active', () => {
       const handle = createHandle();
       function Demo() {
         return (
           <>
-            <LightboxTrigger handle={handle} id="tile-1" index={1} data-testid="tile-1">
+            <LightboxTrigger handle={handle} id="tile-1" itemId="1" data-testid="tile-1">
               Tile 1
             </LightboxTrigger>
             <LightboxRoot handle={handle}>
               <LightboxPortal>
                 <LightboxContent data-testid="content" aria-label="Test">
                   <SlidesHost>
-                    <LightboxItem index={0} data-testid="item-0">
+                    <LightboxItem index={0} itemId="0" data-testid="item-0">
                       Item 0
                     </LightboxItem>
-                    <LightboxItem index={1} data-testid="item-1">
+                    <LightboxItem index={1} itemId="1" data-testid="item-1">
                       Item 1
                     </LightboxItem>
                   </SlidesHost>
@@ -1818,7 +2066,7 @@ describe('Lightbox', () => {
         );
       }
       render(<Demo />);
-      act(() => handle.open(undefined, { triggerId: 'tile-1' }));
+      act(() => handle.open('1'));
       expect(screen.getByTestId('item-1')).toHaveAttribute('aria-hidden', 'false');
       expect(screen.getByTestId('tile-1')).toHaveAttribute('data-active');
     });
@@ -1861,7 +2109,9 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Test">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -1898,14 +2148,14 @@ describe('Lightbox', () => {
     });
 
     it('navigation with itemCount === 1 stays at index 0', () => {
-      render(<TestLightbox defaultOpen itemCount={1} defaultValue={0} />);
+      render(<TestLightbox defaultOpen itemCount={1} defaultValue="0" />);
       fireEvent.click(screen.getByTestId('next'));
       expect(screen.getByTestId('item-0')).toHaveAttribute('aria-hidden', 'false');
     });
 
     it('compound component outside context throws meaningful error', () => {
       expect(() => {
-        render(<LightboxTrigger index={0}>orphan</LightboxTrigger>);
+        render(<LightboxTrigger itemId="0">orphan</LightboxTrigger>);
       }).toThrow(
         'Lightbox.Trigger must be used within a Lightbox.Root, or passed a handle from Lightbox.createHandle()',
       );
@@ -1914,16 +2164,16 @@ describe('Lightbox', () => {
     it('multiple triggers for the same index work correctly', () => {
       render(
         <LightboxRoot>
-          <LightboxTrigger index={0} data-testid="trigger-a">
+          <LightboxTrigger itemId="0" data-testid="trigger-a">
             A
           </LightboxTrigger>
-          <LightboxTrigger index={0} data-testid="trigger-b">
+          <LightboxTrigger itemId="0" data-testid="trigger-b">
             B
           </LightboxTrigger>
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Test">
               <SlidesHost>
-                <LightboxItem index={0} data-testid="item-0">
+                <LightboxItem index={0} itemId="0" data-testid="item-0">
                   Item 0
                 </LightboxItem>
               </SlidesHost>
@@ -1943,7 +2193,9 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Test">
               <SlidesHost>
-                <LightboxItem index={0}>Item 0</LightboxItem>
+                <LightboxItem index={0} itemId="0">
+                  Item 0
+                </LightboxItem>
               </SlidesHost>
             </LightboxContent>
           </LightboxPortal>
@@ -2096,8 +2348,6 @@ describe('Lightbox', () => {
       document.documentElement.removeAttribute('data-ramka-crossfade');
       document.documentElement.removeAttribute('data-ramka-vt-preset');
       document.documentElement.removeAttribute('data-ramka-vt-isolate');
-      document.documentElement.style.removeProperty('--lightbox-morph-border-radius-from');
-      document.documentElement.style.removeProperty('--lightbox-morph-border-radius-to');
       document.documentElement.style.removeProperty('--lightbox-morph-old-opacity');
       document.documentElement.style.removeProperty('--lightbox-morph-new-opacity');
       document.documentElement.style.removeProperty('--lightbox-vt-duration');
@@ -2169,6 +2419,23 @@ describe('Lightbox', () => {
       }
     });
 
+    it('disables the history swipe from the open click until the open morph finishes', async () => {
+      const { startViewTransition, resolveFinished } = mockViewTransitionAPI();
+      let overscrollAtStart: string | undefined;
+      const mocked = startViewTransition.getMockImplementation()!;
+      startViewTransition.mockImplementation((callback) => {
+        overscrollAtStart = document.documentElement.style.overscrollBehaviorX;
+        return mocked(callback);
+      });
+      render(<TestLightbox viewTransition />);
+      fireEvent.click(screen.getByTestId('trigger-0'));
+      expect(startViewTransition).toHaveBeenCalledOnce();
+      // Applied in the click task, ahead of the decode wait and the capture.
+      expect(overscrollAtStart).toBe('none');
+      await act(async () => resolveFinished());
+      expect(document.documentElement.style.overscrollBehaviorX).toBe('');
+    });
+
     it('does not arm name isolation on a page without foreign view-transition-names', () => {
       // Arming flips a root attribute a universal descendant rule keys on —
       // a whole-document restyle the common (name-free) page must never pay.
@@ -2203,8 +2470,6 @@ describe('Lightbox', () => {
 
       await act(async () => resolveFinished());
       const docStyle = document.documentElement.style;
-      expect(docStyle.getPropertyValue('--lightbox-morph-border-radius-from')).toBe('');
-      expect(docStyle.getPropertyValue('--lightbox-morph-border-radius-to')).toBe('');
       expect(docStyle.getPropertyValue('--lightbox-vt-duration')).toBe('');
       expect(docStyle.getPropertyValue('--lightbox-vt-easing')).toBe('');
       expect(docStyle.getPropertyValue('--lightbox-vt-crossfade-close-easing')).toBe('');
@@ -2225,9 +2490,7 @@ describe('Lightbox', () => {
       expect(docEl.style.getPropertyValue('--lightbox-vt-duration')).toBe('');
 
       const structural = document.querySelector('style[data-ramka-lightbox-vt-styles]');
-      expect(structural?.textContent).toContain(
-        ':root[data-ramka-vt-preset="default"]::view-transition',
-      );
+      expect(structural?.textContent).toContain(':root[data-ramka-vt-preset="default"]::view-transition');
       expect(structural?.textContent).toContain('--lightbox-vt-duration: 360ms');
 
       await act(async () => resolveFinished());
@@ -2238,13 +2501,13 @@ describe('Lightbox', () => {
       const { resolveFinished } = mockViewTransitionAPI();
       render(
         <LightboxRoot viewTransition="spring">
-          <LightboxTrigger index={0} data-testid="trigger-0">
+          <LightboxTrigger itemId="0" data-testid="trigger-0">
             {({ imageRef }) => <img ref={imageRef} src="thumb.jpg" alt="thumb" />}
           </LightboxTrigger>
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="vt preset test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   {({ imageRef }) => <img ref={imageRef} src="full.jpg" alt="full" />}
                 </LightboxItem>
               </SlidesHost>
@@ -2259,9 +2522,7 @@ describe('Lightbox', () => {
       expect(docEl).toHaveAttribute('data-ramka-vt-preset', 'spring');
 
       const structural = document.querySelector('style[data-ramka-lightbox-vt-styles]');
-      expect(structural?.textContent).toContain(
-        ':root[data-ramka-vt-preset="spring"]::view-transition',
-      );
+      expect(structural?.textContent).toContain(':root[data-ramka-vt-preset="spring"]::view-transition');
       expect(structural?.textContent).toContain('--lightbox-vt-duration: 450ms');
 
       await act(async () => resolveFinished());
@@ -2275,13 +2536,13 @@ describe('Lightbox', () => {
       const { resolveFinished } = mockViewTransitionAPI();
       render(
         <LightboxRoot viewTransition="spring">
-          <LightboxTrigger index={0} data-testid="trigger-0">
+          <LightboxTrigger itemId="0" data-testid="trigger-0">
             {({ imageRef }) => <img ref={imageRef} src="thumb.jpg" alt="thumb" />}
           </LightboxTrigger>
           <LightboxPortal data-testid="portal">
             <LightboxContent data-testid="content" aria-label="portal vars test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   {({ imageRef }) => <img ref={imageRef} src="full.jpg" alt="full" />}
                 </LightboxItem>
               </SlidesHost>
@@ -2297,12 +2558,8 @@ describe('Lightbox', () => {
       const host = document.querySelector('[data-ramka-portal]') as HTMLElement;
       expect(host).not.toBeNull();
       expect(host.style.getPropertyValue('--lightbox-vt-duration')).toBe('450ms');
-      expect(host.style.getPropertyValue('--lightbox-vt-easing')).toBe(
-        'cubic-bezier(0.22, 1, 0.36, 1)',
-      );
-      expect(host.style.getPropertyValue('--lightbox-vt-root-easing')).toBe(
-        'cubic-bezier(0.16, 1, 0.3, 1)',
-      );
+      expect(host.style.getPropertyValue('--lightbox-vt-easing')).toBe('cubic-bezier(0.22, 1, 0.36, 1)');
+      expect(host.style.getPropertyValue('--lightbox-vt-root-easing')).toBe('cubic-bezier(0.16, 1, 0.3, 1)');
       // documentElement promotion is transition-scoped and already gone.
       expect(document.documentElement.style.getPropertyValue('--lightbox-vt-duration')).toBe('');
     });
@@ -2327,13 +2584,13 @@ describe('Lightbox', () => {
 
       const makeLightbox = (id: string, preset: 'snappy' | 'spring') => (
         <LightboxRoot viewTransition={preset}>
-          <LightboxTrigger index={0} data-testid={`${id}-trigger`}>
+          <LightboxTrigger itemId="0" data-testid={`${id}-trigger`}>
             {({ imageRef }) => <img ref={imageRef} src="thumb.jpg" alt="thumb" />}
           </LightboxTrigger>
           <LightboxPortal>
             <LightboxContent aria-label={id}>
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   {({ imageRef }) => <img ref={imageRef} src="full.jpg" alt="full" />}
                 </LightboxItem>
               </SlidesHost>
@@ -2426,14 +2683,14 @@ describe('Lightbox', () => {
       try {
         render(
           <LightboxRoot viewTransition defaultOpen awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="zoomed close morph">
                 <LightboxClose data-testid="close">Close</LightboxClose>
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     <LightboxZoom ref={zoomRef} maxZoom={4}>
                       <LightboxMedia data-testid="media">
                         <img src="a.jpg" alt="a" />
@@ -2489,14 +2746,14 @@ describe('Lightbox', () => {
       try {
         render(
           <LightboxRoot viewTransition defaultOpen awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="zoomed close chromelike">
                 <LightboxClose data-testid="close">Close</LightboxClose>
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     <LightboxZoom ref={zoomRef} maxZoom={4}>
                       <LightboxMedia data-testid="media">
                         <img src="a.jpg" alt="a" />
@@ -2550,7 +2807,7 @@ describe('Lightbox', () => {
             <LightboxContent data-testid="content" aria-label="no-trigger close">
               <LightboxClose data-testid="close">Close</LightboxClose>
               <SlidesHost>
-                <LightboxItem index={0} data-testid="item-0">
+                <LightboxItem index={0} itemId="0" data-testid="item-0">
                   {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
                 </LightboxItem>
               </SlidesHost>
@@ -2922,13 +3179,13 @@ describe('Lightbox', () => {
       function renderImageLightbox(awaitImageDecode?: boolean | number) {
         return render(
           <LightboxRoot viewTransition awaitImageDecode={awaitImageDecode}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="decode test">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     <img src="https://example.com/a.jpg" alt="a" />
                   </LightboxItem>
                 </SlidesHost>
@@ -2996,13 +3253,13 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false} onBeforeOpen={onBeforeOpen}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="before-open test">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     item
                   </LightboxItem>
                 </SlidesHost>
@@ -3043,13 +3300,13 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false} onBeforeOpen={onBeforeOpen}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="before-open abort test">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     item
                   </LightboxItem>
                 </SlidesHost>
@@ -3078,13 +3335,13 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false} onBeforeClose={onBeforeClose}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="before-close test">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     item
                   </LightboxItem>
                 </SlidesHost>
@@ -3143,13 +3400,13 @@ describe('Lightbox', () => {
           // awaitImageDecode={false} keeps the open path synchronous so the VT
           // callback (which assigns the item morph name) runs during the click.
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="morph fallback test">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
                   </LightboxItem>
                 </SlidesHost>
@@ -3191,17 +3448,455 @@ describe('Lightbox', () => {
       });
     });
 
+    describe('open morph name after navigating mid-morph', () => {
+      let originalRect: PropertyDescriptor | undefined;
+
+      afterEach(() => {
+        if (originalRect) {
+          Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', originalRect);
+        }
+        originalRect = undefined;
+      });
+
+      it('clears the name from the item it was set on, not the item active when the morph ends', async () => {
+        const { resolveFinished } = mockViewTransitionAPI();
+        // A resolvable destination box, so the open takes the morph path.
+        originalRect = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'getBoundingClientRect');
+        Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', {
+          value: () => ({ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} }),
+          writable: true,
+          configurable: true,
+        });
+
+        render(
+          // awaitImageDecode={false} keeps the open path synchronous so the VT
+          // callback (which assigns the item morph name) runs during the click.
+          <LightboxRoot viewTransition awaitImageDecode={false}>
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
+              Open
+            </LightboxTrigger>
+            <LightboxPortal>
+              <LightboxContent data-testid="content" aria-label="mid-morph navigation test">
+                <SlidesHost>
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
+                    {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
+                  </LightboxItem>
+                  <LightboxItem index={1} itemId="1" data-testid="item-1">
+                    {({ imageRef }) => <img ref={imageRef} src="b.jpg" alt="b" />}
+                  </LightboxItem>
+                </SlidesHost>
+              </LightboxContent>
+            </LightboxPortal>
+          </LightboxRoot>,
+        );
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        const firstImg = screen.getByTestId('item-0').querySelector('img')!;
+        expect(firstImg.style.getPropertyValue('view-transition-name')).toBe('lightbox-morph');
+
+        // Navigate while the open morph is still running.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+
+        await act(async () => resolveFinished());
+
+        // A name left on the first item duplicates the one close sets on the
+        // active item, and the browser then skips the close transition.
+        expect(firstImg.style.getPropertyValue('view-transition-name')).toBe('');
+      });
+    });
+
+    describe('morph cleanup when the open morph is interrupted', () => {
+      let originalRect: PropertyDescriptor | undefined;
+      let originalOffsetWidth: PropertyDescriptor | undefined;
+      let originalOffsetHeight: PropertyDescriptor | undefined;
+      const originalUa = navigator.userAgent;
+
+      beforeEach(() => {
+        // A resolvable destination box, so open and close take the morph path.
+        originalRect = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'getBoundingClientRect');
+        Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', {
+          value: () => ({ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} }),
+          writable: true,
+          configurable: true,
+        });
+      });
+
+      afterEach(() => {
+        if (originalRect) {
+          Object.defineProperty(HTMLImageElement.prototype, 'getBoundingClientRect', originalRect);
+        } else {
+          delete (HTMLImageElement.prototype as unknown as Record<string, unknown>).getBoundingClientRect;
+        }
+        delete (HTMLDivElement.prototype as unknown as Record<string, unknown>).getBoundingClientRect;
+        if (originalOffsetWidth) {
+          Object.defineProperty(HTMLElement.prototype, 'offsetWidth', originalOffsetWidth);
+        }
+        if (originalOffsetHeight) {
+          Object.defineProperty(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight);
+        }
+        originalRect = undefined;
+        originalOffsetWidth = undefined;
+        originalOffsetHeight = undefined;
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUa });
+        delete (document.documentElement as unknown as Record<string, unknown>).clientWidth;
+        delete (document.documentElement as unknown as Record<string, unknown>).clientHeight;
+      });
+
+      function morphNamedElements(): Element[] {
+        return Array.from(document.querySelectorAll<HTMLElement>('*')).filter(
+          (el) => el.style.getPropertyValue('view-transition-name') === 'lightbox-morph',
+        );
+      }
+
+      /**
+       * View transitions in browser order: the update callback runs a frame
+       * after `startViewTransition` (`update`), between the old and new
+       * captures, and starting a transition skips the running one (its
+       * callback runs, then its `finished` resolves). Each capture records the
+       * elements named `lightbox-morph`; the browser skips a transition when a
+       * capture finds more than one.
+       */
+      function mockSteppedViewTransitions() {
+        type SteppedTransition = {
+          callback: () => void | Promise<void>;
+          updated: boolean;
+          skipped: boolean;
+          resolveFinished: () => void;
+          oldCapture: Element[];
+          newCapture: Element[];
+        };
+        const transitions: SteppedTransition[] = [];
+        let active: SteppedTransition | null = null;
+
+        const update = (t: SteppedTransition) => {
+          if (t.updated) return;
+          t.updated = true;
+          t.oldCapture = morphNamedElements();
+          const result = t.callback();
+          if (result && typeof (result as Promise<void>).then === 'function') {
+            (result as Promise<void>).catch(vi.fn());
+          }
+          t.newCapture = morphNamedElements();
+        };
+        const finish = (t: SteppedTransition) => {
+          if (active === t) active = null;
+          t.resolveFinished();
+        };
+        const skip = (t: SteppedTransition) => {
+          if (active !== t) return;
+          t.skipped = true;
+          update(t);
+          finish(t);
+        };
+
+        Object.defineProperty(document, 'startViewTransition', {
+          value: vi.fn((callback: () => void | Promise<void>) => {
+            if (active) skip(active);
+            let resolveFinished!: () => void;
+            const finished = new Promise<void>((r) => {
+              resolveFinished = r;
+            });
+            const t: SteppedTransition = {
+              callback,
+              updated: false,
+              skipped: false,
+              resolveFinished,
+              oldCapture: [],
+              newCapture: [],
+            };
+            transitions.push(t);
+            active = t;
+            return { finished, skipTransition: () => skip(t) };
+          }),
+          writable: true,
+          configurable: true,
+        });
+
+        return {
+          transitions,
+          update: (index: number) => act(() => update(transitions[index]!)),
+          finish: async (index: number) => {
+            await act(async () => finish(transitions[index]!));
+          },
+        };
+      }
+
+      /** Microtasks: a skipped transition's `finished.finally` runs here. */
+      const flushMicrotasks = () => act(async () => {});
+
+      function TwoItemLightbox({
+        keepMounted = false,
+        stageMorph = false,
+        open,
+        onOpenChange,
+      }: {
+        keepMounted?: boolean;
+        stageMorph?: boolean;
+        open?: boolean;
+        onOpenChange?: (open: boolean) => void;
+      }) {
+        const slides = (
+          <SlidesHost>
+            <LightboxItem index={0} itemId="0" data-testid="item-0">
+              {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
+            </LightboxItem>
+            <LightboxItem index={1} itemId="1" data-testid="item-1">
+              {({ imageRef }) => <img ref={imageRef} src="b.jpg" alt="b" />}
+            </LightboxItem>
+          </SlidesHost>
+        );
+        return (
+          // awaitImageDecode={false} keeps the open path synchronous so the
+          // morph starts during the click.
+          <LightboxRoot viewTransition awaitImageDecode={false} open={open} onOpenChange={onOpenChange}>
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
+              <img src="a-thumb.jpg" alt="a" />
+            </LightboxTrigger>
+            <LightboxTrigger itemId="1" data-testid="trigger-1">
+              <img src="b-thumb.jpg" alt="b" />
+            </LightboxTrigger>
+            <LightboxPortal keepMounted={keepMounted}>
+              <LightboxContent data-testid="content" aria-label="interrupted open morph test">
+                {stageMorph ? (
+                  <LightboxStage>
+                    {({ morphRef }) => (
+                      <div ref={morphRef} data-testid="stage-frame">
+                        {slides}
+                      </div>
+                    )}
+                  </LightboxStage>
+                ) : (
+                  slides
+                )}
+              </LightboxContent>
+            </LightboxPortal>
+          </LightboxRoot>
+        );
+      }
+
+      const itemImage = (index: number) => screen.getByTestId(`item-${index}`).querySelector('img')!;
+
+      it('captures one morph element per snapshot and leaves no name after an uninterrupted open and close', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox keepMounted />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        await vt.finish(0);
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        vt.update(1);
+        await vt.finish(1);
+
+        for (const t of vt.transitions) {
+          expect(t.oldCapture).toHaveLength(1);
+          expect(t.newCapture).toHaveLength(1);
+        }
+        expect(morphNamedElements()).toEqual([]);
+        expect(document.documentElement).not.toHaveAttribute('data-ramka-view-transition');
+      });
+
+      it('skips the open morph when the active item changes during it', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(vt.transitions[0]!.skipped).toBe(false);
+
+        // The open morph flies the first item's snapshot; once another item
+        // is active it would land on top of it.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        expect(vt.transitions[0]!.skipped).toBe(true);
+
+        await flushMicrotasks();
+        expect(morphNamedElements()).toEqual([]);
+        expect(document.documentElement).not.toHaveAttribute('data-ramka-view-transition');
+        expect(screen.getByTestId('content')).toHaveAttribute('data-open');
+      });
+
+      it('keeps a Stage morph running when the active item changes during it', async () => {
+        // The Stage frame is a div, so give divs a resolvable box too.
+        Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', {
+          value: HTMLImageElement.prototype.getBoundingClientRect,
+          writable: true,
+          configurable: true,
+        });
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox stageMorph />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(morphNamedElements()).toEqual([screen.getByTestId('stage-frame')]);
+
+        // The Stage frame stays put and its live snapshot shows the new item.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        expect(vt.transitions[0]!.skipped).toBe(false);
+
+        await vt.finish(0);
+        expect(morphNamedElements()).toEqual([]);
+      });
+
+      it('keeps the open morph when the active item changes before its snapshots are taken', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        expect(vt.transitions).toHaveLength(1);
+        // Before the update callback the morph has named no item yet; it names
+        // whichever item is active when the callback runs.
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        vt.update(0);
+
+        expect(vt.transitions[0]!.skipped).toBe(false);
+        expect(morphNamedElements()).toEqual([itemImage(1)]);
+      });
+
+      it('captures one morph element when Escape follows an arrow key during the open morph', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(morphNamedElements()).toEqual([itemImage(0)]);
+
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        expect(screen.getByTestId('item-1')).toHaveAttribute('data-active');
+        const activeImage = itemImage(1);
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        expect(vt.transitions).toHaveLength(2);
+
+        await flushMicrotasks();
+        vt.update(1);
+
+        // The open named the first item; a close that also names the active
+        // (second) item gives the old capture two `lightbox-morph` elements,
+        // and the browser skips the close morph.
+        expect(vt.transitions[1]!.oldCapture).toEqual([activeImage]);
+      });
+
+      it('leaves no morph name behind on a kept-mounted viewer after Escape interrupts the open morph', async () => {
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox keepMounted />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'ArrowRight' });
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        await flushMicrotasks();
+        vt.update(1);
+        await vt.finish(1);
+
+        // The parked viewer keeps its items mounted, so a stale name would
+        // collide with every later open or close.
+        expect(morphNamedElements()).toEqual([]);
+      });
+
+      it('clears the document morph state when a controlled close lands during the open morph', async () => {
+        const vt = mockSteppedViewTransitions();
+        function Controlled() {
+          const [open, setOpen] = React.useState(false);
+          return (
+            <>
+              <button type="button" data-testid="external-close" onClick={() => setOpen(false)}>
+                Close
+              </button>
+              <TwoItemLightbox open={open} onOpenChange={setOpen} />
+            </>
+          );
+        }
+        render(<Controlled />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        expect(document.documentElement).toHaveAttribute('data-ramka-view-transition', 'opening');
+
+        fireEvent.click(screen.getByTestId('external-close'));
+        await vt.finish(0);
+
+        // A stuck isolate attribute sets `view-transition-name: none` on every
+        // element, breaking the page's own view transitions.
+        expect(document.documentElement).not.toHaveAttribute('data-ramka-view-transition');
+        expect(document.documentElement).not.toHaveAttribute('data-ramka-vt-isolate');
+        expect(morphNamedElements()).toEqual([]);
+      });
+
+      it('restores the Firefox capture inset on a kept-mounted viewer when Escape interrupts the open morph', async () => {
+        Object.defineProperty(navigator, 'userAgent', {
+          configurable: true,
+          value: 'Mozilla/5.0 (Macintosh; rv:153.0) Gecko/20100101 Firefox/153.0',
+        });
+        // Full-bleed media on both axes, so the Firefox capture inset applies.
+        originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+        originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+        Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 800 });
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 600 });
+        Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
+        Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 600 });
+
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox keepMounted />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        vt.update(0);
+        const inset = itemImage(0).closest<HTMLElement>('[data-ramka-slide]') ?? itemImage(0);
+        expect(inset.style.paddingLeft).not.toBe('');
+
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        await flushMicrotasks();
+        vt.update(1);
+        await vt.finish(1);
+
+        // The close saved the open's inset as the padding to restore, so the
+        // parked slide keeps the extra padding into the next open.
+        expect(inset.style.paddingLeft).toBe('');
+        expect(inset.style.paddingTop).toBe('');
+      });
+
+      it('keeps the Firefox capture inset of a close that supersedes the open before its update callback', async () => {
+        Object.defineProperty(navigator, 'userAgent', {
+          configurable: true,
+          value: 'Mozilla/5.0 (Macintosh; rv:153.0) Gecko/20100101 Firefox/153.0',
+        });
+        originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+        originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+        Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 800 });
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 600 });
+        Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
+        Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 600 });
+
+        const vt = mockSteppedViewTransitions();
+        render(<TwoItemLightbox />);
+
+        fireEvent.click(screen.getByTestId('trigger-0'));
+        fireEvent.keyDown(screen.getByTestId('content'), { key: 'Escape' });
+        expect(vt.transitions).toHaveLength(2);
+        const inset = itemImage(0).closest<HTMLElement>('[data-ramka-slide]') ?? itemImage(0);
+        const closeInset = inset.style.paddingLeft;
+        expect(closeInset).not.toBe('');
+
+        // The skipped open's callback still runs before the close's capture.
+        vt.update(0);
+        await flushMicrotasks();
+        expect(inset.style.paddingLeft).toBe(closeInset);
+      });
+    });
+
     describe('data-morph-target', () => {
       it('sets data-morph-target on the trigger when morphRef is unset', () => {
         render(
           <LightboxRoot>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               <img src="thumb.jpg" alt="thumb" />
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent aria-label="morph attr test">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <img src="full.jpg" alt="full" />
                   </LightboxItem>
                 </SlidesHost>
@@ -3228,13 +3923,13 @@ describe('Lightbox', () => {
         // attribute lands and the hide CSS exists with no morph in sight.
         render(
           <LightboxRoot viewTransition={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               <img src="thumb.jpg" alt="thumb" />
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent aria-label="morph attr test">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <img src="full.jpg" alt="full" />
                   </LightboxItem>
                 </SlidesHost>
@@ -3248,9 +3943,7 @@ describe('Lightbox', () => {
         expect(trigger).toHaveAttribute('data-morph-target');
         // jsdom lacks constructed sheets, so the CSSOM path falls back to a
         // marker <style> in <head> — assert the rule is actually deliverable.
-        const hideCss = Array.from(
-          document.head.querySelectorAll('style[data-ramka-morph-target-hide], style'),
-        )
+        const hideCss = Array.from(document.head.querySelectorAll('style[data-ramka-morph-target-hide], style'))
           .map((el) => el.textContent ?? '')
           .join('');
         expect(hideCss).toContain('data-morph-target');
@@ -3260,7 +3953,7 @@ describe('Lightbox', () => {
       it('sets data-morph-target on the morphRef node, not the trigger', () => {
         render(
           <LightboxRoot>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               {({ morphRef }) => (
                 <span data-testid="card">
                   <img ref={morphRef} data-testid="morph-el" src="thumb.jpg" alt="thumb" />
@@ -3271,7 +3964,7 @@ describe('Lightbox', () => {
             <LightboxPortal>
               <LightboxContent aria-label="morph attr test">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <img src="full.jpg" alt="full" />
                   </LightboxItem>
                 </SlidesHost>
@@ -3289,7 +3982,7 @@ describe('Lightbox', () => {
       it('tolerates an inline combined imageRef+morphRef callback without looping', () => {
         render(
           <LightboxRoot>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               {({ imageRef, morphRef }) => (
                 <img
                   ref={(node) => {
@@ -3305,7 +3998,7 @@ describe('Lightbox', () => {
             <LightboxPortal>
               <LightboxContent aria-label="morph attr test">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <img src="full.jpg" alt="full" />
                   </LightboxItem>
                 </SlidesHost>
@@ -3351,14 +4044,14 @@ describe('Lightbox', () => {
       function renderCrossfadeLightbox(crossfade?: 'open' | 'close' | 'both') {
         return render(
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} crossfade={crossfade} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" crossfade={crossfade} data-testid="trigger-0">
               {({ imageRef }) => <img ref={imageRef} src="thumb.jpg" alt="thumb" />}
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="crossfade test">
                 <LightboxClose data-testid="close">Close</LightboxClose>
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     {({ imageRef }) => <img ref={imageRef} src="full.jpg" alt="full" />}
                   </LightboxItem>
                 </SlidesHost>
@@ -3493,18 +4186,18 @@ describe('Lightbox', () => {
         originalRect = undefined;
       });
 
-      it('writes direction-independent radius vars for the VT group CSS without mutating live radii', () => {
+      it('writes no radius vars on <html> and never mutates live radii', () => {
         mockViewTransitionAPI();
         mockTargetBox();
         render(
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} crossfade="both" data-testid="trigger-0" style={{ borderRadius: '32px' }}>
+            <LightboxTrigger itemId="0" crossfade="both" data-testid="trigger-0" style={{ borderRadius: '32px' }}>
               {({ imageRef }) => <img ref={imageRef} src="thumb.jpg" alt="thumb" style={{ borderRadius: '32px' }} />}
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="radius vars test">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     {({ imageRef }) => <img ref={imageRef} src="full.jpg" alt="full" style={{ borderRadius: '8px' }} />}
                   </LightboxItem>
                 </SlidesHost>
@@ -3515,14 +4208,12 @@ describe('Lightbox', () => {
 
         fireEvent.click(screen.getByTestId('trigger-0'));
 
-        // Stored per SIDE (trigger/item), not per direction (from/to): the
-        // same values then serve open and close, so re-morphing skips the
-        // writes entirely (root custom-property writes are full-document
-        // restyles in WebKit). Static phase-keyed rules in the structural
-        // sheet derive --lightbox-morph-border-radius-from/to from this pair.
-        expect(document.documentElement.style.getPropertyValue('--lightbox-morph-radius-trigger')).toBe('32px');
-        expect(document.documentElement.style.getPropertyValue('--lightbox-morph-radius-item')).toBe('8px');
-        // Live elements keep their radii — shape morph is CSS on the VT group.
+        // Every inherited custom-property write on <html> is a full-document
+        // restyle in WebKit; the composited morph gets the radii as values.
+        const docStyle = document.documentElement.style;
+        const rootProps = Array.from({ length: docStyle.length }, (_, i) => docStyle.item(i));
+        expect(rootProps.filter((p) => p.includes('radius'))).toEqual([]);
+        // Live elements keep their radii — shape morph is on the VT group.
         expect(screen.getByTestId('trigger-0').style.borderRadius).toBe('32px');
         expect(screen.getByTestId('item-0').querySelector('img')!.style.borderRadius).toBe('8px');
       });
@@ -3571,13 +4262,13 @@ describe('Lightbox', () => {
           // awaitImageDecode={false} keeps the open path synchronous so the VT
           // callback (and the warn check) runs during the click.
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="unwired warn">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     {/* No imageRef / morphRef → target resolves to the item element. */}
                     <div>no morph target here</div>
                   </LightboxItem>
@@ -3599,13 +4290,13 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="wired ok">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     {({ imageRef }) => <img ref={imageRef} src="a.jpg" alt="a" />}
                   </LightboxItem>
                 </SlidesHost>
@@ -3626,13 +4317,13 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent data-testid="content" aria-label="media wired">
                 <SlidesHost>
-                  <LightboxItem index={0} data-testid="item-0">
+                  <LightboxItem index={0} itemId="0" data-testid="item-0">
                     <LightboxZoom>
                       <LightboxMedia data-testid="media">
                         <img src="a.jpg" alt="a" />
@@ -3690,13 +4381,13 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
               <LightboxContent aria-label="collapsed media">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <LightboxMedia data-testid="media">
                       <img src="a.jpg" alt="a" />
                     </LightboxMedia>
@@ -3748,7 +4439,7 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
@@ -3757,7 +4448,7 @@ describe('Lightbox', () => {
                   {({ morphRef }) => (
                     <div ref={morphRef} data-testid="frame">
                       <SlidesHost>
-                        <LightboxItem index={0} data-testid="item-0">
+                        <LightboxItem index={0} itemId="0" data-testid="item-0">
                           <LightboxMedia data-testid="media">
                             <img src="a.jpg" alt="a" />
                           </LightboxMedia>
@@ -3773,9 +4464,7 @@ describe('Lightbox', () => {
 
         fireEvent.click(screen.getByTestId('trigger-0'));
 
-        expect(screen.getByTestId('frame').style.getPropertyValue('view-transition-name')).toBe(
-          'lightbox-morph',
-        );
+        expect(screen.getByTestId('frame').style.getPropertyValue('view-transition-name')).toBe('lightbox-morph');
         expect(screen.getByTestId('media').style.getPropertyValue('view-transition-name')).toBe('');
         expect(screen.getByTestId('item-0').style.getPropertyValue('view-transition-name')).toBe('');
       });
@@ -3787,7 +4476,7 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false} onBeforeClose={onBeforeClose}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
@@ -3796,7 +4485,7 @@ describe('Lightbox', () => {
                   {({ morphRef }) => (
                     <div ref={morphRef} data-testid="frame">
                       <SlidesHost>
-                        <LightboxItem index={0} data-testid="item-0">
+                        <LightboxItem index={0} itemId="0" data-testid="item-0">
                           item
                         </LightboxItem>
                       </SlidesHost>
@@ -3813,9 +4502,7 @@ describe('Lightbox', () => {
         const frame = screen.getByTestId('frame');
         fireEvent.click(screen.getByTestId('close'));
 
-        expect(onBeforeClose).toHaveBeenCalledWith(
-          expect.objectContaining({ destination: frame }),
-        );
+        expect(onBeforeClose).toHaveBeenCalledWith(expect.objectContaining({ destination: frame }));
       });
 
       it('does NOT warn about an unwired item when Stage morphRef is attached', () => {
@@ -3825,7 +4512,7 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
@@ -3834,7 +4521,7 @@ describe('Lightbox', () => {
                   {({ morphRef }) => (
                     <div ref={morphRef} data-testid="frame">
                       <SlidesHost>
-                        <LightboxItem index={0} data-testid="item-0">
+                        <LightboxItem index={0} itemId="0" data-testid="item-0">
                           <div>no item morphRef</div>
                         </LightboxItem>
                       </SlidesHost>
@@ -3870,7 +4557,7 @@ describe('Lightbox', () => {
 
         render(
           <LightboxRoot viewTransition awaitImageDecode={false}>
-            <LightboxTrigger index={0} data-testid="trigger-0">
+            <LightboxTrigger itemId="0" data-testid="trigger-0">
               Open
             </LightboxTrigger>
             <LightboxPortal>
@@ -3878,7 +4565,9 @@ describe('Lightbox', () => {
                 <LightboxStage>
                   <Frame>
                     <SlidesHost>
-                      <LightboxItem index={0}>item</LightboxItem>
+                      <LightboxItem index={0} itemId="0">
+                        item
+                      </LightboxItem>
                     </SlidesHost>
                   </Frame>
                 </LightboxStage>
@@ -3889,9 +4578,7 @@ describe('Lightbox', () => {
 
         fireEvent.click(screen.getByTestId('trigger-0'));
 
-        expect(screen.getByTestId('frame').style.getPropertyValue('view-transition-name')).toBe(
-          'lightbox-morph',
-        );
+        expect(screen.getByTestId('frame').style.getPropertyValue('view-transition-name')).toBe('lightbox-morph');
       });
     });
 
@@ -3927,7 +4614,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Pinch test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -3955,7 +4642,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Single touch test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -3980,7 +4667,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Leftover finger">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -4019,7 +4706,7 @@ describe('Lightbox', () => {
                   <p data-testid="panel-text">scrollable chrome</p>
                 </div>
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <img src="test.jpg" alt="test" />
                   </LightboxItem>
                 </SlidesHost>
@@ -4085,6 +4772,16 @@ describe('Lightbox', () => {
         expect(fireTouch(text, 'touchmove', 10, 130)).toBe(true);
       });
 
+      it('allows a vertical drag at the boundary of a scroller that contains its overscroll', () => {
+        renderChromeLightbox();
+        const panel = screen.getByTestId('panel');
+        makePanelScrollable(panel, 0);
+        panel.style.overscrollBehaviorY = 'contain';
+        const text = screen.getByTestId('panel-text');
+        fireTouch(text, 'touchstart', 10, 100);
+        expect(fireTouch(text, 'touchmove', 10, 130)).toBe(false);
+      });
+
       it('ignores multi-finger gestures (pinch guard owns them)', () => {
         renderChromeLightbox();
         const close = screen.getByTestId('close');
@@ -4103,7 +4800,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Wheel zoom test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -4129,7 +4826,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Regular wheel test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -4166,13 +4863,46 @@ describe('Lightbox', () => {
       expect(content.dispatchEvent(trackpadWheel)).toBe(true);
     });
 
+    it('reads deltaMode before the deltas (Firefox reports pixels once deltas are read)', () => {
+      render(
+        <LightboxRoot defaultOpen>
+          <LightboxPortal>
+            <LightboxContent data-testid="content" aria-label="Wheel read order test">
+              <SlidesHost>
+                <LightboxItem index={0} itemId="0">
+                  <img src="test.jpg" alt="test" />
+                </LightboxItem>
+              </SlidesHost>
+            </LightboxContent>
+          </LightboxPortal>
+        </LightboxRoot>,
+      );
+
+      const reads: string[] = [];
+      const event = new WheelEvent('wheel', { bubbles: true, cancelable: true });
+      for (const [key, value] of [
+        ['deltaMode', 1],
+        ['deltaX', 0],
+        ['deltaY', 40],
+      ] as const) {
+        Object.defineProperty(event, key, {
+          get: () => {
+            reads.push(key);
+            return value;
+          },
+        });
+      }
+      screen.getByAltText('test').dispatchEvent(event);
+      expect(reads[0]).toBe('deltaMode');
+    });
+
     it('regular wheel scroll stays native when pull-to-dismiss is disabled', () => {
       render(
         <LightboxRoot defaultOpen>
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="No-pull wheel test" pullToClose={false}>
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -4208,14 +4938,14 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Zoom test">
               <SlidesHost>
-                <LightboxItem index={0} data-testid="item-0">
+                <LightboxItem index={0} itemId="0" data-testid="item-0">
                   <LightboxZoom maxZoom={maxZoom} onZoomChange={onZoomChange}>
                     <img src="test.jpg" alt="test" data-testid="zoom-img" />
                     <LightboxZoomIn data-testid="zoom-in">+</LightboxZoomIn>
                     <LightboxZoomOut data-testid="zoom-out">-</LightboxZoomOut>
                   </LightboxZoom>
                 </LightboxItem>
-                <LightboxItem index={1} data-testid="item-1">
+                <LightboxItem index={1} itemId="1" data-testid="item-1">
                   <LightboxZoom maxZoom={maxZoom}>
                     <img src="test2.jpg" alt="test2" />
                   </LightboxZoom>
@@ -4237,7 +4967,7 @@ describe('Lightbox', () => {
             <LightboxPortal>
               <LightboxContent aria-label="Zoom ref test">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <LightboxZoom ref={ref} maxZoom={4}>
                       <img src="test.jpg" alt="test" data-testid="zoom-img" />
                     </LightboxZoom>
@@ -4279,7 +5009,7 @@ describe('Lightbox', () => {
             <LightboxPortal>
               <LightboxContent aria-label="Zoom media size">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <LightboxZoom ref={ref} maxZoom={4}>
                       <LightboxMedia data-testid="media">
                         <img src="test.jpg" alt="test" />
@@ -4379,7 +5109,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent aria-label="Zoom callback test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4} onZoomChange={spy}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
@@ -4400,12 +5130,12 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent aria-label="Zoom reset test" data-testid="content">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
                 </LightboxItem>
-                <LightboxItem index={1}>
+                <LightboxItem index={1} itemId="1">
                   <LightboxZoom maxZoom={4}>
                     <img src="test2.jpg" alt="test2" />
                   </LightboxZoom>
@@ -4470,7 +5200,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Zoom zoomed test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
@@ -4548,7 +5278,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Zoom-in live progress test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
@@ -4581,10 +5311,7 @@ describe('Lightbox', () => {
         // Content style wipe must not stick — next tick restores live progress.
         contentEl.style.removeProperty('--lightbox-zoom-progress');
         pump();
-        expect(Number(contentEl.style.getPropertyValue('--lightbox-zoom-progress'))).toBeCloseTo(
-          mid,
-          5,
-        );
+        expect(Number(contentEl.style.getPropertyValue('--lightbox-zoom-progress'))).toBeCloseTo(mid, 5);
       } finally {
         globalThis.requestAnimationFrame = origRaf;
         globalThis.cancelAnimationFrame = origCancel;
@@ -4603,7 +5330,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Zoom progress var test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
@@ -4634,7 +5361,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Zoom reset attr test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
@@ -4685,7 +5412,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Zoom animated reset attr test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
@@ -4725,12 +5452,12 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Zoom slide change test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
                 </LightboxItem>
-                <LightboxItem index={1}>
+                <LightboxItem index={1} itemId="1">
                   <LightboxZoom maxZoom={4}>
                     <img src="test2.jpg" alt="test2" />
                   </LightboxZoom>
@@ -4756,7 +5483,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent aria-label="Default maxZoom">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom>
                     <div>No image</div>
                   </LightboxZoom>
@@ -4776,7 +5503,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent aria-label="Touch action test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={ref} maxZoom={4}>
                     <img src="test.jpg" alt="test" />
                   </LightboxZoom>
@@ -4806,7 +5533,7 @@ describe('Lightbox', () => {
             <LightboxPortal>
               <LightboxContent aria-label="Elastic test">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <LightboxZoom ref={ref} maxZoom={4}>
                       <img src="test.jpg" alt="test" />
                     </LightboxZoom>
@@ -4829,7 +5556,7 @@ describe('Lightbox', () => {
             <LightboxPortal>
               <LightboxContent aria-label="Snap test">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <LightboxZoom ref={ref} maxZoom={4}>
                       <img src="test.jpg" alt="test" />
                     </LightboxZoom>
@@ -4856,7 +5583,7 @@ describe('Lightbox', () => {
             <LightboxPortal>
               <LightboxContent aria-label="Min clamp test">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <LightboxZoom ref={ref} maxZoom={4}>
                       <img src="test.jpg" alt="test" />
                     </LightboxZoom>
@@ -4872,18 +5599,9 @@ describe('Lightbox', () => {
       });
 
       describe('elastic pan (mouse + touch)', () => {
-        type OverscrollPan = (
-          dx: number,
-          dy: number,
-          overscroll?: boolean,
-          overflowAxesOnly?: boolean,
-        ) => void;
+        type OverscrollPan = (dx: number, dy: number, overscroll?: boolean, overflowAxesOnly?: boolean) => void;
 
-        function ZoomPanProbe({
-          panRef,
-        }: {
-          panRef: React.MutableRefObject<OverscrollPan | null>;
-        }) {
+        function ZoomPanProbe({ panRef }: { panRef: React.MutableRefObject<OverscrollPan | null> }) {
           const { changeOffsets } = useZoomContext();
           panRef.current = changeOffsets as OverscrollPan;
           return null;
@@ -4928,7 +5646,7 @@ describe('Lightbox', () => {
               <LightboxPortal>
                 <LightboxContent aria-label="Elastic pan test">
                   <SlidesHost>
-                    <LightboxItem index={0}>
+                    <LightboxItem index={0} itemId="0">
                       <LightboxZoom ref={ref} maxZoom={4}>
                         <img src="test.jpg" alt="test" data-testid="zoom-img" />
                         <ZoomPanProbe panRef={panRef} />
@@ -5973,11 +6691,7 @@ describe('Lightbox', () => {
             expect(ref.current!.zoom).toBe(4);
             const zoomAnim = held[held.length - 1]!;
 
-            const dispatchWheel = (opts: {
-              ctrlKey?: boolean;
-              deltaX?: number;
-              deltaY?: number;
-            }) => {
+            const dispatchWheel = (opts: { ctrlKey?: boolean; deltaX?: number; deltaY?: number }) => {
               const event = new WheelEvent('wheel', {
                 bubbles: true,
                 cancelable: true,
@@ -6323,9 +7037,7 @@ describe('Lightbox', () => {
 
               act(() => ref.current!.zoomTo(4, { rapid: true }));
               act(() => {
-                window.dispatchEvent(
-                  new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }),
-                );
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
                 img.dispatchEvent(
                   new WheelEvent('wheel', {
                     bubbles: true,
@@ -6355,9 +7067,7 @@ describe('Lightbox', () => {
             setupOverflowGeometry(img);
 
             act(() => {
-              window.dispatchEvent(
-                new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }),
-              );
+              window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
               img.dispatchEvent(
                 new WheelEvent('wheel', {
                   bubbles: true,
@@ -6380,9 +7090,7 @@ describe('Lightbox', () => {
 
             act(() => ref.current!.zoomTo(4, { rapid: true }));
             act(() => {
-              window.dispatchEvent(
-                new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }),
-              );
+              window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
               img.dispatchEvent(
                 new WheelEvent('wheel', {
                   bubbles: true,
@@ -6423,23 +7131,21 @@ describe('Lightbox', () => {
                 currentTime: number;
                 duration: number;
               }> = [];
-              Element.prototype.animate = vi.fn(
-                (_keyframes: unknown, opts?: number | KeyframeAnimationOptions) => {
-                  const anim = {
-                    finished: new Promise<void>(() => {}),
-                    cancel: vi.fn(),
-                    play: vi.fn(),
-                    pause: vi.fn(),
-                    onfinish: null as (() => void) | null,
-                    oncancel: null as (() => void) | null,
-                    commitStyles: vi.fn(),
-                    currentTime: 0,
-                    duration: typeof opts === 'object' ? Number(opts?.duration ?? 0) : Number(opts ?? 0),
-                  };
-                  held.push(anim);
-                  return anim;
-                },
-              ) as unknown as typeof Element.prototype.animate;
+              Element.prototype.animate = vi.fn((_keyframes: unknown, opts?: number | KeyframeAnimationOptions) => {
+                const anim = {
+                  finished: new Promise<void>(() => {}),
+                  cancel: vi.fn(),
+                  play: vi.fn(),
+                  pause: vi.fn(),
+                  onfinish: null as (() => void) | null,
+                  oncancel: null as (() => void) | null,
+                  commitStyles: vi.fn(),
+                  currentTime: 0,
+                  duration: typeof opts === 'object' ? Number(opts?.duration ?? 0) : Number(opts ?? 0),
+                };
+                held.push(anim);
+                return anim;
+              }) as unknown as typeof Element.prototype.animate;
 
               act(() => ref.current!.zoomTo(4, { rapid: true }));
               act(() => {
@@ -6559,23 +7265,21 @@ describe('Lightbox', () => {
               currentTime: number;
               duration: number;
             }> = [];
-            Element.prototype.animate = vi.fn(
-              (_keyframes: unknown, opts?: number | KeyframeAnimationOptions) => {
-                const anim = {
-                  finished: new Promise<void>(() => {}),
-                  cancel: vi.fn(),
-                  play: vi.fn(),
-                  pause: vi.fn(),
-                  onfinish: null as (() => void) | null,
-                  oncancel: null as (() => void) | null,
-                  commitStyles: vi.fn(),
-                  currentTime: 0,
-                  duration: typeof opts === 'object' ? Number(opts?.duration ?? 0) : Number(opts ?? 0),
-                };
-                held.push(anim);
-                return anim;
-              },
-            ) as unknown as typeof Element.prototype.animate;
+            Element.prototype.animate = vi.fn((_keyframes: unknown, opts?: number | KeyframeAnimationOptions) => {
+              const anim = {
+                finished: new Promise<void>(() => {}),
+                cancel: vi.fn(),
+                play: vi.fn(),
+                pause: vi.fn(),
+                onfinish: null as (() => void) | null,
+                oncancel: null as (() => void) | null,
+                commitStyles: vi.fn(),
+                currentTime: 0,
+                duration: typeof opts === 'object' ? Number(opts?.duration ?? 0) : Number(opts ?? 0),
+              };
+              held.push(anim);
+              return anim;
+            }) as unknown as typeof Element.prototype.animate;
 
             // Pinch in past minZoom (elastic under-zoom).
             act(() => {
@@ -6723,12 +7427,12 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Global zoom test">
               <SlidesHost>
-                <LightboxItem index={0} data-testid="item-0">
+                <LightboxItem index={0} itemId="0" data-testid="item-0">
                   <LightboxZoom ref={refs?.[0]} maxZoom={maxZoom}>
                     <img src="a.jpg" alt="a" />
                   </LightboxZoom>
                 </LightboxItem>
-                <LightboxItem index={1} data-testid="item-1">
+                <LightboxItem index={1} itemId="1" data-testid="item-1">
                   <LightboxZoom ref={refs?.[1]} maxZoom={maxZoom}>
                     <img src="b.jpg" alt="b" />
                   </LightboxZoom>
@@ -6912,7 +7616,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Pull dismiss test" pullToClose={pullToClose}>
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   {withZoom ? (
                     <LightboxZoom ref={zoomRef} maxZoom={4}>
                       <img src="test.jpg" alt="test" />
@@ -6947,7 +7651,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Pull media hit-test">
               <SlidesHost>
-                <LightboxItem index={0} className="relative">
+                <LightboxItem index={0} itemId="0" className="relative">
                   <div data-testid="chrome" style={{ position: 'absolute', inset: 0 }}>
                     chrome
                   </div>
@@ -7077,13 +7781,13 @@ describe('Lightbox', () => {
 
       render(
         <LightboxRoot defaultOpen>
-          <LightboxTrigger index={0} data-testid="trigger">
+          <LightboxTrigger itemId="0" data-testid="trigger">
             Open
           </LightboxTrigger>
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Reopen after dismiss">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -7329,10 +8033,7 @@ describe('Lightbox', () => {
 
       // On settle, queued double-tap runs (zoom back out).
       act(() => {
-        animAfterDoubleTap?.onfinish?.call(
-          animAfterDoubleTap as unknown as Animation,
-          {} as AnimationPlaybackEvent,
-        );
+        animAfterDoubleTap?.onfinish?.call(animAfterDoubleTap as unknown as Animation, {} as AnimationPlaybackEvent);
       });
       expect(ref.current!.zoom).toBe(1);
       expect(animateImpl.mock.calls.length).toBeGreaterThan(1);
@@ -7535,7 +8236,7 @@ describe('Lightbox', () => {
                 {({ morphRef }) => (
                   <div ref={morphRef} data-testid="frame">
                     <SlidesHost>
-                      <LightboxItem index={0}>
+                      <LightboxItem index={0} itemId="0">
                         <img src="test.jpg" alt="test" />
                       </LightboxItem>
                     </SlidesHost>
@@ -7579,7 +8280,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Controls test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -7652,7 +8353,7 @@ describe('Lightbox', () => {
               <LightboxContent data-testid="content" aria-label="Wired pull test">
                 <LightboxStage data-testid="stage">
                   <SlidesHost>
-                    <LightboxItem index={0}>
+                    <LightboxItem index={0} itemId="0">
                       {({ imageRef }) => (
                         <>
                           {/* Empty letterbox beside a contain-fit image — Stage-wide
@@ -7731,7 +8432,7 @@ describe('Lightbox', () => {
             <LightboxContent data-testid="content" aria-label="Stage wheel test">
               <LightboxStage data-testid="stage">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <img src="test.jpg" alt="test" />
                   </LightboxItem>
                 </SlidesHost>
@@ -7763,7 +8464,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="No-stage wheel test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <img src="test.jpg" alt="test" />
                 </LightboxItem>
               </SlidesHost>
@@ -7952,7 +8653,7 @@ describe('Lightbox', () => {
               <LightboxContent data-testid="content" aria-label="Stage pan test">
                 <LightboxStage data-testid="stage">
                   <SlidesHost>
-                    <LightboxItem index={0}>
+                    <LightboxItem index={0} itemId="0">
                       <LightboxZoom ref={ref} maxZoom={4}>
                         <LightboxMedia width={400} height={300}>
                           <img src="test.jpg" alt="test" width={400} height={300} />
@@ -7983,18 +8684,14 @@ describe('Lightbox', () => {
   // ---------------------------------------------------------------------------
 
   describe('Lightbox.Stage zoom scoping', () => {
-    function StageZoomLightbox({
-      zoomRef,
-    }: {
-      zoomRef: ZoomRefObject<LightboxZoomRef>;
-    }) {
+    function StageZoomLightbox({ zoomRef }: { zoomRef: ZoomRefObject<LightboxZoomRef> }) {
       return (
         <LightboxRoot defaultOpen>
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="Stage zoom scope test">
               <LightboxStage data-testid="stage">
                 <SlidesHost>
-                  <LightboxItem index={0}>
+                  <LightboxItem index={0} itemId="0">
                     <LightboxZoom ref={zoomRef} maxZoom={4}>
                       <img src="test.jpg" alt="test" data-testid="zoom-img" />
                     </LightboxZoom>
@@ -8129,7 +8826,7 @@ describe('Lightbox', () => {
           <LightboxPortal>
             <LightboxContent data-testid="content" aria-label="No-stage zoom test">
               <SlidesHost>
-                <LightboxItem index={0}>
+                <LightboxItem index={0} itemId="0">
                   <LightboxZoom ref={zoomRef} maxZoom={4}>
                     <img src="test.jpg" alt="test" data-testid="zoom-img" />
                   </LightboxZoom>
@@ -8181,7 +8878,7 @@ describe('Lightbox', () => {
           return (
             <LightboxRoot scrollTriggerIntoView={{ type: 'onChange', behavior: 'instant' }}>
               {[0, 1, 2].map((i) => (
-                <LightboxTrigger key={i} index={i} data-testid={`trigger-${i}`}>
+                <LightboxTrigger key={i} itemId={String(i)} data-testid={`trigger-${i}`}>
                   T{i}
                 </LightboxTrigger>
               ))}
@@ -8189,7 +8886,7 @@ describe('Lightbox', () => {
                 <LightboxContent data-testid="content" aria-label="scroll test">
                   <SlidesHost preload={1}>
                     {[0, 1, 2].map((i) => (
-                      <LightboxItem key={i} index={i}>
+                      <LightboxItem key={i} index={i} itemId={String(i)}>
                         Item {i}
                       </LightboxItem>
                     ))}
@@ -8250,13 +8947,13 @@ describe('Lightbox', () => {
           const [, setEcho] = React.useState(0);
           return (
             <LightboxRoot
-              value={index}
-              onValueChange={setIndex}
+              value={String(index)}
+              onValueChange={(_, { index: next }) => setIndex(next)}
               // Inline literal on purpose: fresh identity on every render.
               scrollTriggerIntoView={[{ type: 'onChange', behavior: 'instant' }]}
             >
               {[0, 1, 2].map((i) => (
-                <LightboxTrigger key={i} index={i} data-testid={`trigger-${i}`}>
+                <LightboxTrigger key={i} itemId={String(i)} data-testid={`trigger-${i}`}>
                   T{i}
                 </LightboxTrigger>
               ))}
@@ -8268,7 +8965,7 @@ describe('Lightbox', () => {
                 <LightboxContent data-testid="content" aria-label="scroll test">
                   <SlidesHost preload={1}>
                     {[0, 1, 2].map((i) => (
-                      <LightboxItem key={i} index={i}>
+                      <LightboxItem key={i} index={i} itemId={String(i)}>
                         Item {i}
                       </LightboxItem>
                     ))}
@@ -8331,7 +9028,7 @@ describe('Lightbox', () => {
               }}
             >
               {[0, 1].map((i) => (
-                <LightboxTrigger key={i} index={i} data-testid={`trigger-${i}`}>
+                <LightboxTrigger key={i} itemId={String(i)} data-testid={`trigger-${i}`}>
                   T{i}
                 </LightboxTrigger>
               ))}
@@ -8339,7 +9036,7 @@ describe('Lightbox', () => {
                 <LightboxContent data-testid="content" aria-label="scroll align test">
                   <SlidesHost preload={1}>
                     {[0, 1].map((i) => (
-                      <LightboxItem key={i} index={i}>
+                      <LightboxItem key={i} index={i} itemId={String(i)}>
                         Item {i}
                       </LightboxItem>
                     ))}
@@ -8389,12 +9086,9 @@ describe('Lightbox', () => {
       try {
         function Harness() {
           return (
-            <LightboxRoot
-              morphTo="closest"
-              scrollTriggerIntoView={{ type: 'onChange', behavior: 'instant' }}
-            >
+            <LightboxRoot morphTo="closest" scrollTriggerIntoView={{ type: 'onChange', behavior: 'instant' }}>
               {[0, 1].map((i) => (
-                <LightboxTrigger key={i} index={i} data-testid={`trigger-${i}`}>
+                <LightboxTrigger key={i} itemId={String(i)} data-testid={`trigger-${i}`}>
                   T{i}
                 </LightboxTrigger>
               ))}
@@ -8402,7 +9096,7 @@ describe('Lightbox', () => {
                 <LightboxContent data-testid="content" aria-label="closest scroll test">
                   <SlidesHost preload={1}>
                     {[0, 1, 2].map((i) => (
-                      <LightboxItem key={i} index={i}>
+                      <LightboxItem key={i} index={i} itemId={String(i)}>
                         Item {i}
                       </LightboxItem>
                     ))}
@@ -8501,7 +9195,7 @@ describe('Lightbox', () => {
           return (
             <LightboxRoot viewTransition scrollTriggerIntoView={[{ type: 'onOpenComplete', behavior: 'instant' }]}>
               {[0, 1, 2].map((i) => (
-                <LightboxTrigger key={i} index={i} data-testid={`trigger-${i}`}>
+                <LightboxTrigger key={i} itemId={String(i)} data-testid={`trigger-${i}`}>
                   T{i}
                 </LightboxTrigger>
               ))}
@@ -8509,7 +9203,7 @@ describe('Lightbox', () => {
                 <LightboxContent data-testid="content" aria-label="open complete scroll test">
                   <SlidesHost preload={1}>
                     {[0, 1, 2].map((i) => (
-                      <LightboxItem key={i} index={i}>
+                      <LightboxItem key={i} index={i} itemId={String(i)}>
                         Item {i}
                       </LightboxItem>
                     ))}

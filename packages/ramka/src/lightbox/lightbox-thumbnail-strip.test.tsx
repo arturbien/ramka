@@ -79,21 +79,13 @@ function setupSlidesGeometry(viewport: HTMLElement, count: number, dir: TextDire
 
 const THUMBNAIL_STRIP_WIDTH = 320;
 
-function setupThumbGeometry(
-  track: HTMLElement,
-  count: number,
-  widths?: number[],
-  dir: TextDirection = 'ltr',
-) {
+function setupThumbGeometry(track: HTMLElement, count: number, widths?: number[], dir: TextDirection = 'ltr') {
   const tabs = track.querySelectorAll<HTMLElement>('[role="tab"]');
-  const resolved =
-    widths ??
-    Array.from({ length: count }, () => THUMB);
+  const resolved = widths ?? Array.from({ length: count }, () => THUMB);
   expect(tabs.length).toBe(count);
   expect(resolved.length).toBe(count);
 
-  const trackWidth =
-    resolved.reduce((total, w) => total + w, 0) + THUMB_GAP * Math.max(0, count - 1);
+  const trackWidth = resolved.reduce((total, w) => total + w, 0) + THUMB_GAP * Math.max(0, count - 1);
   // RTL packs thumb 0 against the right edge and walks left from there.
   let left = dir === 'rtl' ? trackWidth : 0;
   const lefts: number[] = [];
@@ -208,24 +200,18 @@ class MockAnimation {
   }
 }
 
-function Gallery({
-  count = 5,
-  scrubOnSelect,
-  dir,
-}: {
-  count?: number;
-  scrubOnSelect?: boolean;
-  dir?: TextDirection;
-}) {
+function Gallery({ count = 5, scrubOnSelect, dir }: { count?: number; scrubOnSelect?: boolean; dir?: TextDirection }) {
   return (
     <LightboxRoot defaultOpen dir={dir}>
-      <LightboxTrigger index={0}>open</LightboxTrigger>
+      <LightboxTrigger itemId="0">open</LightboxTrigger>
       <LightboxPortal>
         <LightboxContent aria-label="ThumbnailStrip test">
           <LightboxSlides data-testid="slides" aria-label="Slides">
             {Array.from({ length: count }, (_, i) => (
               <LightboxSlide key={i}>
-                <LightboxItem index={i}>item {i}</LightboxItem>
+                <LightboxItem index={i} itemId={String(i)}>
+                  item {i}
+                </LightboxItem>
               </LightboxSlide>
             ))}
           </LightboxSlides>
@@ -431,6 +417,50 @@ describe('Lightbox.ThumbnailStrip', () => {
     expect(rearmed!.anim.play).toHaveBeenCalled();
   });
 
+  it('waits for the zoom overflow to leave scrollWidth before re-arming on unzoom', async () => {
+    enableScrollTimeline();
+
+    render(<Gallery count={5} />);
+    const slides = screen.getByTestId('slides');
+    setupSlidesGeometry(slides, 5);
+    const root = screen.getByTestId('thumbnail-strip');
+    const track = screen.getByTestId('thumbnail-strip-track');
+    setupThumbnailStripRoot(root);
+    setupThumbGeometry(track, 5);
+    endScroll(slides);
+
+    swipeTo(slides, 4);
+    endScroll(slides);
+
+    const dialog = screen.getByRole('dialog');
+    await act(async () => {
+      dialog.setAttribute('data-zoomed', '');
+      await Promise.resolve();
+      flushRaf();
+    });
+    const linksWhileZoomed = linkCalls.length;
+
+    // WebKit: the zoomed media's overflow outlives `data-zoomed` by a few frames.
+    let overflow = 40;
+    Object.defineProperty(slides, 'scrollWidth', {
+      configurable: true,
+      get: () => WIDTH * 5 + overflow,
+    });
+    await act(async () => {
+      dialog.removeAttribute('data-zoomed');
+      await Promise.resolve();
+      flushRaf();
+    });
+
+    expect(linkCalls.length).toBe(linksWhileZoomed);
+    expect(readTranslateX(track)).toBeCloseTo(-4 * THUMB_STEP, 5);
+
+    overflow = 0;
+    act(() => flushRaf());
+
+    expect(linkCalls.length).toBeGreaterThan(linksWhileZoomed);
+  });
+
   it('thumb click cancels the ScrollTimeline link, scrubs via WAAPI, then re-arms ScrollTimeline', async () => {
     enableScrollTimeline();
 
@@ -515,15 +545,6 @@ describe('Lightbox.ThumbnailStrip', () => {
 
     render(<Gallery count={5} />);
     const slides = screen.getByTestId('slides');
-    // Stage VT stays pointer-only: keyboard nav must not start it.
-    const startViewTransition = vi.fn((cb: () => void) => {
-      cb();
-      return { finished: Promise.resolve() };
-    });
-    Object.defineProperty(slides, 'startViewTransition', {
-      configurable: true,
-      value: startViewTransition,
-    });
     setupSlidesGeometry(slides, 5);
     const root = screen.getByTestId('thumbnail-strip');
     const track = screen.getByTestId('thumbnail-strip-track');
@@ -550,10 +571,9 @@ describe('Lightbox.ThumbnailStrip', () => {
     expect(link!.anim.cancel).toHaveBeenCalled();
     expect(elementAnimate).toHaveBeenCalled();
     expect(scrubPlay).toHaveBeenCalled();
-    expect(startViewTransition).not.toHaveBeenCalled();
   });
 
-  it('tablist arrow keys scrub the strip without the Slides view transition', async () => {
+  it('tablist arrow keys scrub the strip', async () => {
     enableScrollTimeline();
 
     const scrubPlay = vi.fn();
@@ -576,14 +596,6 @@ describe('Lightbox.ThumbnailStrip', () => {
 
     render(<Gallery count={5} />);
     const slides = screen.getByTestId('slides');
-    const startViewTransition = vi.fn((cb: () => void) => {
-      cb();
-      return { finished: Promise.resolve() };
-    });
-    Object.defineProperty(slides, 'startViewTransition', {
-      configurable: true,
-      value: startViewTransition,
-    });
     setupSlidesGeometry(slides, 5);
     const root = screen.getByTestId('thumbnail-strip');
     const track = screen.getByTestId('thumbnail-strip-track');
@@ -606,7 +618,18 @@ describe('Lightbox.ThumbnailStrip', () => {
     expect(screen.getByTestId('thumb-1')).toHaveAttribute('data-active');
     expect(elementAnimate).toHaveBeenCalled();
     expect(scrubPlay).toHaveBeenCalled();
-    expect(startViewTransition).not.toHaveBeenCalled();
+  });
+
+  it('arrow keys focus the next thumb without a focus scroll', () => {
+    render(<Gallery count={5} />);
+    setupSlidesGeometry(screen.getByTestId('slides'), 5);
+    const track = screen.getByTestId('thumbnail-strip-track');
+    setupThumbnailStripRoot(screen.getByTestId('thumbnail-strip'));
+    setupThumbGeometry(track, 5);
+
+    const focus = vi.spyOn(screen.getByTestId('thumb-1'), 'focus');
+    fireEvent.keyDown(track, { key: 'ArrowRight' });
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it('Next button scrubs the thumbnail strip', async () => {
@@ -632,13 +655,15 @@ describe('Lightbox.ThumbnailStrip', () => {
 
     render(
       <LightboxRoot defaultOpen>
-        <LightboxTrigger index={0}>open</LightboxTrigger>
+        <LightboxTrigger itemId="0">open</LightboxTrigger>
         <LightboxPortal>
           <LightboxContent aria-label="nav scrub test">
             <LightboxSlides data-testid="slides" aria-label="Slides">
               {Array.from({ length: 4 }, (_, i) => (
                 <LightboxSlide key={i}>
-                  <LightboxItem index={i}>item {i}</LightboxItem>
+                  <LightboxItem index={i} itemId={String(i)}>
+                    item {i}
+                  </LightboxItem>
                 </LightboxSlide>
               ))}
             </LightboxSlides>
@@ -690,21 +715,19 @@ describe('Lightbox.ThumbnailStrip', () => {
 
     render(
       <LightboxRoot defaultOpen>
-        <LightboxTrigger index={0}>open</LightboxTrigger>
+        <LightboxTrigger itemId="0">open</LightboxTrigger>
         <LightboxPortal>
           <LightboxContent aria-label="wrap test">
             <LightboxSlides data-testid="slides" aria-label="Slides">
               {Array.from({ length: 3 }, (_, i) => (
                 <LightboxSlide key={i}>
-                  <LightboxItem index={i}>item {i}</LightboxItem>
+                  <LightboxItem index={i} itemId={String(i)}>
+                    item {i}
+                  </LightboxItem>
                 </LightboxSlide>
               ))}
             </LightboxSlides>
-            <LightboxThumbnailStrip
-              data-testid="thumbnail-strip"
-              selectViewTransition={false}
-              wrapSelectCommit={wrapSelectCommit}
-            >
+            <LightboxThumbnailStrip data-testid="thumbnail-strip" wrapSelectCommit={wrapSelectCommit}>
               <LightboxThumbnailStripTrack data-testid="thumbnail-strip-track" aria-label="Thumbs">
                 {Array.from({ length: 3 }, (_, i) => (
                   <LightboxThumbnail key={i} index={i} data-testid={`thumb-${i}`}>
@@ -729,7 +752,7 @@ describe('Lightbox.ThumbnailStrip', () => {
     expect(screen.getByTestId('thumb-2')).toHaveAttribute('data-active');
   });
 
-  it('selectViewTransition starts an element-scoped transition on Slides', async () => {
+  it('thumbnail click commits without a Slides view transition', async () => {
     const startViewTransition = vi.fn((cb: () => void) => {
       cb();
       return { finished: Promise.resolve() };
@@ -737,64 +760,19 @@ describe('Lightbox.ThumbnailStrip', () => {
 
     render(
       <LightboxRoot defaultOpen>
-        <LightboxTrigger index={0}>open</LightboxTrigger>
-        <LightboxPortal>
-          <LightboxContent aria-label="vt select test">
-            <LightboxSlides data-testid="slides" aria-label="Slides">
-              {Array.from({ length: 3 }, (_, i) => (
-                <LightboxSlide key={i}>
-                  <LightboxItem index={i}>item {i}</LightboxItem>
-                </LightboxSlide>
-              ))}
-            </LightboxSlides>
-            <LightboxThumbnailStrip data-testid="thumbnail-strip">
-              <LightboxThumbnailStripTrack data-testid="thumbnail-strip-track" aria-label="Thumbs">
-                {Array.from({ length: 3 }, (_, i) => (
-                  <LightboxThumbnail key={i} index={i} data-testid={`thumb-${i}`}>
-                    t{i}
-                  </LightboxThumbnail>
-                ))}
-              </LightboxThumbnailStripTrack>
-            </LightboxThumbnailStrip>
-          </LightboxContent>
-        </LightboxPortal>
-      </LightboxRoot>,
-    );
-
-    const slides = screen.getByTestId('slides');
-    Object.defineProperty(slides, 'startViewTransition', {
-      configurable: true,
-      value: startViewTransition,
-    });
-    setupSlidesGeometry(slides, 3);
-    const track = screen.getByTestId('thumbnail-strip-track');
-    setupThumbGeometry(track, 3);
-    endScroll(slides);
-
-    fireEvent.click(screen.getByTestId('thumb-2'));
-    expect(startViewTransition).toHaveBeenCalledOnce();
-    expect(screen.getByTestId('thumb-2')).toHaveAttribute('data-active');
-  });
-
-  it('selectViewTransition={false} skips the Slides view transition', async () => {
-    const startViewTransition = vi.fn((cb: () => void) => {
-      cb();
-      return { finished: Promise.resolve() };
-    });
-
-    render(
-      <LightboxRoot defaultOpen>
-        <LightboxTrigger index={0}>open</LightboxTrigger>
+        <LightboxTrigger itemId="0">open</LightboxTrigger>
         <LightboxPortal>
           <LightboxContent aria-label="no vt select test">
             <LightboxSlides data-testid="slides" aria-label="Slides">
               {Array.from({ length: 3 }, (_, i) => (
                 <LightboxSlide key={i}>
-                  <LightboxItem index={i}>item {i}</LightboxItem>
+                  <LightboxItem index={i} itemId={String(i)}>
+                    item {i}
+                  </LightboxItem>
                 </LightboxSlide>
               ))}
             </LightboxSlides>
-            <LightboxThumbnailStrip data-testid="thumbnail-strip" selectViewTransition={false}>
+            <LightboxThumbnailStrip data-testid="thumbnail-strip">
               <LightboxThumbnailStripTrack data-testid="thumbnail-strip-track" aria-label="Thumbs">
                 {Array.from({ length: 3 }, (_, i) => (
                   <LightboxThumbnail key={i} index={i} data-testid={`thumb-${i}`}>
@@ -895,9 +873,7 @@ describe.each<[TextDirection, 1 | -1]>([
 
   it('publishes the end travel as a physical transform distance', () => {
     const { track } = setup();
-    expect(track.style.getPropertyValue('--lightbox-thumbnail-strip-travel')).toBe(
-      `${sign * 4 * THUMB_STEP}px`,
-    );
+    expect(track.style.getPropertyValue('--lightbox-thumbnail-strip-travel')).toBe(`${sign * 4 * THUMB_STEP}px`);
   });
 
   it('builds ScrollTimeline keyframes on the logical axis', () => {

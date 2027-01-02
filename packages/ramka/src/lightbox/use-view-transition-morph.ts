@@ -6,31 +6,17 @@ import { flushSync } from 'react-dom';
 import { isAndroidBlinkSnapshotRoot } from './is-android-blink';
 import { isFirefox } from './is-firefox';
 import { afterNextRenderFrame, shouldYieldBeforeCapture } from './vt-capture-yield';
-import { acquireVtTouchGuard } from './vt-touch-guard';
-import {
-  maybeUpgradeToCompositedMorph,
-  prewarmCompositedCssSheet,
-} from './vt-composited-morph';
+import { acquireVtInputGuard } from './vt-input-guard';
+import { maybeUpgradeToCompositedMorph, prewarmCompositedCssSheet } from './vt-composited-morph';
 import { isViewTransitionPreset } from './vt-timing';
 import type { LightboxViewTransitionPreset } from './vt-timing';
 import { pageNeedsNameIsolation } from './vt-name-isolation';
-import {
-  findDestinationMorphTarget,
-  findItemMorphTarget,
-  findTriggerMorphTarget,
-} from './morph-target';
+import { findDestinationMorphTarget, findItemMorphTarget, findTriggerMorphTarget } from './morph-target';
 import { DEFAULT_DECODE_MAX_WAIT, VIEW_TRANSITION_NAME } from './vt-constants';
-import { LightboxDocumentCssVars } from './lightbox-css-vars';
-import {
-  LightboxDocumentDataAttributes,
-  LightboxSlideDataAttributes,
-} from './lightbox-data-attributes';
-import {
-  resolveScrollTriggerOption,
-  resolveTriggerIndex,
-  scrollTriggerEl,
-} from './scroll-trigger';
+import { LightboxDocumentDataAttributes, LightboxSlideDataAttributes } from './lightbox-data-attributes';
+import { resolveScrollTriggerOption, scrollTriggerEl } from './scroll-trigger';
 import type { InitializedRef } from '../react-compat';
+import type { LightboxTriggerMatch } from './lightbox-context';
 import type { ScrollTriggerIntoView } from './scroll-trigger';
 
 // ---------------------------------------------------------------------------
@@ -42,15 +28,16 @@ import type { ScrollTriggerIntoView } from './scroll-trigger';
  * `document` at call time (rather than capturing it) so environments — and
  * tests — that define/replace it after module load still work.
  */
-function startViewTransition(
-  callback: () => void | Promise<void>,
-): { finished: Promise<void>; ready?: Promise<void> } {
+type StartedViewTransition = {
+  finished: Promise<void>;
+  ready?: Promise<void>;
+  skipTransition?: () => void;
+};
+
+function startViewTransition(callback: () => void | Promise<void>): StartedViewTransition {
   return (
     document as Document & {
-      startViewTransition: (cb: () => void | Promise<void>) => {
-        finished: Promise<void>;
-        ready?: Promise<void>;
-      };
+      startViewTransition: (cb: () => void | Promise<void>) => StartedViewTransition;
     }
   ).startViewTransition(callback);
 }
@@ -155,15 +142,9 @@ function shouldWaitForSnapshotRootSettle(): boolean {
  * `loading="eager"` so the browser starts fetching immediately on mount
  * rather than waiting for a lazy-load intersection.
  */
-function waitForImageDecode(
-  target: HTMLElement | null,
-  maxWait: number = DEFAULT_DECODE_MAX_WAIT,
-): Promise<void> {
+function waitForImageDecode(target: HTMLElement | null, maxWait: number = DEFAULT_DECODE_MAX_WAIT): Promise<void> {
   if (!target) return Promise.resolve();
-  const img =
-    target.tagName === 'IMG'
-      ? (target as HTMLImageElement)
-      : target.querySelector<HTMLImageElement>('img');
+  const img = target.tagName === 'IMG' ? (target as HTMLImageElement) : target.querySelector<HTMLImageElement>('img');
   if (!img || !('decode' in img)) return Promise.resolve();
   // Image already loaded (e.g. cached from a previous open) — no wait needed.
   // The VT API captures the snapshot after this callback resolves, so the
@@ -193,10 +174,7 @@ function waitForImageDecode(
  */
 function getPendingDecodeImage(target: HTMLElement | null): HTMLImageElement | null {
   if (!target) return null;
-  const img =
-    target.tagName === 'IMG'
-      ? (target as HTMLImageElement)
-      : target.querySelector<HTMLImageElement>('img');
+  const img = target.tagName === 'IMG' ? (target as HTMLImageElement) : target.querySelector<HTMLImageElement>('img');
   if (!img || !('decode' in img)) return null;
   if (img.complete && img.naturalWidth > 0) return null;
   return img;
@@ -233,10 +211,8 @@ function isMorphTargetSizeResolvable(target: HTMLElement | null): boolean {
  * once instead of on every open. Keyed by element via a WeakSet so it never
  * leaks and resets naturally when the item unmounts.
  */
-const warnedUnwiredItems =
-  process.env.NODE_ENV !== 'production' ? new WeakSet<HTMLElement>() : null;
-const warnedCollapsedMedia =
-  process.env.NODE_ENV !== 'production' ? new WeakSet<HTMLElement>() : null;
+const warnedUnwiredItems = process.env.NODE_ENV !== 'production' ? new WeakSet<HTMLElement>() : null;
+const warnedCollapsedMedia = process.env.NODE_ENV !== 'production' ? new WeakSet<HTMLElement>() : null;
 
 /**
  * Dev-only guardrail. Fires when an item is about to morph but resolved its own
@@ -269,10 +245,9 @@ function warnUnwiredItemMorph(itemEl: HTMLElement, target: HTMLElement) {
  */
 function warnCollapsedMediaMorph(target: HTMLElement | null) {
   if (!warnedCollapsedMedia || !target) return;
-  const media =
-    target.hasAttribute('data-ramka-media')
-      ? target
-      : (target.closest('[data-ramka-media]') as HTMLElement | null);
+  const media = target.hasAttribute('data-ramka-media')
+    ? target
+    : (target.closest('[data-ramka-media]') as HTMLElement | null);
   if (!media || warnedCollapsedMedia.has(media)) return;
   if (isMorphTargetSizeResolvable(target)) return;
   warnedCollapsedMedia.add(media);
@@ -294,10 +269,7 @@ function warnCollapsedMediaMorph(target: HTMLElement | null) {
  * Whether the trigger's `crossfade` mode applies to the given morph phase.
  * `data-crossfade` is `'open' | 'close' | 'both'` (or absent = neither).
  */
-export function shouldUseCrossfade(
-  mode: string | undefined,
-  phase: 'opening' | 'closing',
-): boolean {
+export function shouldUseCrossfade(mode: string | undefined, phase: 'opening' | 'closing'): boolean {
   if (mode === 'both') return true;
   if (phase === 'opening') return mode === 'open';
   return mode === 'close';
@@ -413,27 +385,19 @@ export function resolveMorphBorderRadius(el: HTMLElement): string {
 
   // Expand the 1–4 token shorthand to per-corner values [tl, tr, br, bl].
   const [a, b = a, c = a, d = b] = tokens;
-  const [tl, tr, br, bl] = [a, b, c, d].map((token) =>
-    borderRadiusTokenToPx(token!, el, width),
-  ) as [number, number, number, number];
-
-  // CSS corner-overlap rule: one uniform scale factor across all corners,
-  // constrained by every edge. Zero sums divide to Infinity, which min()
-  // ignores in favor of 1.
-  const f = Math.min(
-    1,
-    width / (tl + tr),
-    width / (bl + br),
-    height / (tr + br),
-    height / (tl + bl),
-  );
-
-  const used = [tl, tr, br, bl].map((r) => roundRadiusPx(r * f)) as [
+  const [tl, tr, br, bl] = [a, b, c, d].map((token) => borderRadiusTokenToPx(token!, el, width)) as [
     number,
     number,
     number,
     number,
   ];
+
+  // CSS corner-overlap rule: one uniform scale factor across all corners,
+  // constrained by every edge. Zero sums divide to Infinity, which min()
+  // ignores in favor of 1.
+  const f = Math.min(1, width / (tl + tr), width / (bl + br), height / (tr + br), height / (tl + bl));
+
+  const used = [tl, tr, br, bl].map((r) => roundRadiusPx(r * f)) as [number, number, number, number];
 
   // Serialize back to the minimal shorthand.
   const [utl, utr, ubr, ubl] = used;
@@ -460,27 +424,11 @@ export function resolveMorphBorderRadius(el: HTMLElement): string {
  * not consumer CSS: arbitrary curves teleport on iOS (see the preset table
  * in vt-timing.ts).
  */
-function promoteVtMotionTokens(
-  docEl: HTMLElement,
-  preset: boolean | LightboxViewTransitionPreset | undefined,
-) {
+function promoteVtMotionTokens(docEl: HTMLElement, preset: boolean | LightboxViewTransitionPreset | undefined) {
   docEl.setAttribute(
     LightboxDocumentDataAttributes.viewTransitionPreset,
     isViewTransitionPreset(preset) ? preset : 'default',
   );
-}
-
-/**
- * Write an inline root var only when its value actually changed. EVERY
- * inherited custom-property write on `<html>` — including a same-value
- * rewrite — invalidates computed style for the whole document, which WebKit
- * pays as a full restyle (~75ms at 16k elements) inside the morph's capture
- * flush. Reading the inline declaration back is flush-free, so re-opening the
- * same trigger (radii unchanged — the common case) writes nothing at all.
- */
-function setDocVarIfChanged(docEl: HTMLElement, prop: string, value: string) {
-  if (docEl.style.getPropertyValue(prop) === value) return;
-  docEl.style.setProperty(prop, value);
 }
 
 /** Flush threshold (CSS px) for treating a box edge as viewport-flush. */
@@ -531,6 +479,9 @@ function isVerticallyFullBleed(el: HTMLElement): boolean {
 
 type CaptureInsetRestore = () => void;
 
+/** The restore for the inset currently applied to each slide. */
+const activeCaptureInsets = new WeakMap<HTMLElement, CaptureInsetRestore>();
+
 /**
  * Firefox-only capture workaround when the morph target is full-bleed on X
  * and/or Y (both edges of that axis flush with the viewport).
@@ -550,8 +501,11 @@ function applyFirefoxFullBleedCaptureInset(morphTarget: HTMLElement): CaptureIns
   const axes = getFullBleedAxes(morphTarget);
   if (!axes.horizontal && !axes.vertical) return null;
 
-  const slide =
-    morphTarget.closest<HTMLElement>(`[${LightboxSlideDataAttributes.slide}]`) ?? morphTarget;
+  const slide = morphTarget.closest<HTMLElement>(`[${LightboxSlideDataAttributes.slide}]`) ?? morphTarget;
+  // An interrupted open's inset is still on the slide when close insets it
+  // again: undo it first so close neither stacks on it nor saves it as the
+  // padding to restore.
+  activeCaptureInsets.get(slide)?.();
 
   const prevPaddingLeft = slide.style.paddingLeft;
   const prevPaddingRight = slide.style.paddingRight;
@@ -571,12 +525,16 @@ function applyFirefoxFullBleedCaptureInset(morphTarget: HTMLElement): CaptureIns
   // Ensure cqw/cqh / Media layout flush before VT capture reads geometry.
   void morphTarget.offsetWidth;
 
-  return () => {
+  const restore = () => {
+    if (activeCaptureInsets.get(slide) !== restore) return;
+    activeCaptureInsets.delete(slide);
     slide.style.paddingLeft = prevPaddingLeft;
     slide.style.paddingRight = prevPaddingRight;
     slide.style.paddingTop = prevPaddingTop;
     slide.style.paddingBottom = prevPaddingBottom;
   };
+  activeCaptureInsets.set(slide, restore);
+  return restore;
 }
 
 /**
@@ -601,10 +559,21 @@ function applyFirefoxFullBleedCaptureInset(morphTarget: HTMLElement): CaptureIns
 let morphStateOwner = 0;
 
 /**
+ * The element carrying the morph name and the {@link morphStateOwner} token of
+ * the morph that named it. A superseded morph's finalizer runs late and may
+ * not clear its name before the next morph names its own; a duplicate
+ * `view-transition-name` makes the browser skip the transition, so naming an
+ * element drops the previous name.
+ */
+let namedMorphElement: { el: HTMLElement; owner: number } | null = null;
+
+/**
  * Applies the document-level state that drives the morph CSS: the phase
  * attribute, optional `data-ramka-crossfade` (with hard-cut opacity vars when
- * absent), from/to border-radius vars, and the `viewTransition` preset's
- * timing (`data-ramka-vt-preset` + `--lightbox-vt-*` vars).
+ * absent), and the `viewTransition` preset's timing (`data-ramka-vt-preset`).
+ * Nothing per-morph is written inline on `<html>`: every inherited write there
+ * is a full-document restyle in WebKit. The morph radii reach the composited
+ * morph as arguments instead.
  *
  * Returns an ownership token; pass it to {@link clearMorphState} so a stale
  * finalizer can never wipe a newer morph's state (see {@link morphStateOwner}).
@@ -614,8 +583,6 @@ function applyMorphState(
   phase: 'opening' | 'closing',
   opts: {
     useCrossfade: boolean;
-    fromRadius: string | null;
-    toRadius: string | null;
     preset: boolean | LightboxViewTransitionPreset | undefined;
   },
 ): number {
@@ -644,17 +611,6 @@ function applyMorphState(
   // Hard-cut snapshot opacities (old stays opaque as a paint fallback; new is
   // 1 on open / 0 on close) are published by static phase-keyed rules in the
   // structural sheet — see vt-structural-styles.ts for the full rationale.
-  // Only the per-morph radius pair still needs inline writes. They are stored
-  // direction-independently (trigger side / item side; the static phase rules
-  // derive from/to), so closing after opening — and every later re-open of
-  // the same trigger — rewrites identical values, which setDocVarIfChanged
-  // turns into no writes at all. `?? '0px'` (the consuming rules' fallback)
-  // rather than removeProperty, so a stale value from an earlier morph can
-  // never leak into a radius-less one.
-  const triggerRadius = (phase === 'opening' ? opts.fromRadius : opts.toRadius) ?? '0px';
-  const itemRadius = (phase === 'opening' ? opts.toRadius : opts.fromRadius) ?? '0px';
-  setDocVarIfChanged(docEl, LightboxDocumentCssVars.morphRadiusTrigger, triggerRadius);
-  setDocVarIfChanged(docEl, LightboxDocumentCssVars.morphRadiusItem, itemRadius);
   return ++morphStateOwner;
 }
 
@@ -672,26 +628,31 @@ function applyMorphState(
  * capture time — which races the placeholder image's decode/upload and can leave
  * the captured "new" snapshot blank or unsized for the first frame(s).
  */
-function setMorphName(el: HTMLElement) {
+function setMorphName(el: HTMLElement, owner: number) {
+  // A skipped transition still runs its update callback, after the newer
+  // morph has named its own targets.
+  if (owner !== morphStateOwner) return;
+  if (namedMorphElement && namedMorphElement.el !== el) {
+    namedMorphElement.el.style.removeProperty('view-transition-name');
+  }
   el.style.setProperty('view-transition-name', VIEW_TRANSITION_NAME, 'important');
+  namedMorphElement = { el, owner };
 }
 
-/** Clears the name set by {@link setMorphName}. */
-function clearMorphName(el: HTMLElement) {
+/**
+ * Clears the name set by {@link setMorphName}, unless a newer morph has named
+ * the same element since.
+ */
+function clearMorphName(el: HTMLElement, owner: number) {
+  if (namedMorphElement?.el !== el || namedMorphElement.owner !== owner) return;
   el.style.removeProperty('view-transition-name');
+  namedMorphElement = null;
 }
 
 /**
  * Removes the document-level attributes set by {@link applyMorphState} — but
  * only if `owner` still owns the state. A no-op when a newer morph has
  * promoted its own state since (see {@link morphStateOwner}).
- *
- * The inline radius vars are deliberately NOT removed: every one of their
- * consumers is gated behind the attributes removed here (view-transition
- * pseudo rules), so stale values are inert — and each `removeProperty` of an
- * inherited custom property on `<html>` inflates the teardown restyle the
- * same way a write does. The next morph overwrites them (or writes the '0px'
- * neutral value) via {@link setDocVarIfChanged}.
  */
 function clearMorphState(docEl: HTMLElement, owner: number) {
   if (owner !== morphStateOwner) return;
@@ -709,7 +670,6 @@ function clearMorphState(docEl: HTMLElement, owner: number) {
 // ---------------------------------------------------------------------------
 
 interface ViewTransitionMorphConfig {
-  morphTo: 'active' | 'origin' | 'closest';
   scrollTriggerIntoView: ScrollTriggerIntoView;
   /** Upper bound (ms) to await the destination image decode; 0 disables. */
   decodeMaxWait: number;
@@ -718,12 +678,17 @@ interface ViewTransitionMorphConfig {
    * See `Lightbox.Root` `onBeforeOpen`.
    */
   onBeforeOpenRef: InitializedRef<
-    | ((ctx: { destination: Element | null; signal: AbortSignal }) => void | Promise<void>)
-    | undefined
+    ((ctx: { destination: Element | null; signal: AbortSignal }) => void | Promise<void>) | undefined
   >;
   /** Holds the AbortController for the in-flight `onBeforeOpen` (if any). */
   beforeOpenAbortRef: React.MutableRefObject<AbortController | null>;
-  triggerElementsRef: InitializedRef<Map<number, HTMLElement>>;
+  /**
+   * The connected trigger of the open gallery's item at an index. Closing onto
+   * a stand-in (a "+N" tile) always crossfades: it shows a different photo.
+   */
+  triggerAt: (index: number) => LightboxTriggerMatch | null;
+  /** The index whose trigger the close lands on (respects `morphTo`). */
+  resolveCloseTriggerIndex: () => number;
   /** Trigger element → its designated morph descendant (see findTriggerMorphTarget). */
   triggerMorphElementsRef: InitializedRef<WeakMap<HTMLElement, HTMLElement>>;
   activeItemElementRef: React.RefObject<HTMLElement | null>;
@@ -736,11 +701,10 @@ interface ViewTransitionMorphConfig {
   destinationMorphElementRef: React.RefObject<HTMLElement | null>;
   openingTriggerIndexRef: InitializedRef<number>;
   /**
-   * Exact opening trigger (click or handle + triggerId). Preferred over the
-   * index map so morph is correct when several triggers share one index.
+   * Exact opening trigger (the clicked one, or the item's for handle.open). Preferred over
+   * `triggerAt` so the morph is correct when several triggers show one item.
    */
   openingTriggerElementRef: React.RefObject<HTMLElement | null>;
-  activeIndexRef: InitializedRef<number>;
   /**
    * The Root's `viewTransition` prop value. Named presets select the morph
    * timing (see vt-timing.ts); `true`/unknown values run the default preset.
@@ -766,6 +730,11 @@ interface ViewTransitionMorphConfig {
   commitAbortPrepare: () => void;
   /** flushSync body that hides the viewer; unmount waits for onCloseComplete. */
   commitClose: () => void;
+  /**
+   * Runs the `onOpenComplete` moment of `scrollTriggerIntoView` (scroll the
+   * close target into view, or `reveal` it), just before `onOpenComplete`.
+   */
+  scrollTriggerOnOpenComplete: () => void;
   /** Fired once the open morph settles (and its generation is still current). */
   onOpenComplete: () => void;
   /**
@@ -786,6 +755,12 @@ interface ViewTransitionMorphConfig {
 interface ViewTransitionMorph {
   open: () => void;
   close: () => void;
+  /**
+   * Skips a running open morph whose named target is no longer the active
+   * item's destination: its snapshots would otherwise fly over the newly
+   * active item. A shared Stage destination keeps running.
+   */
+  skipOpenIfActiveItemChanged: () => void;
 }
 
 /**
@@ -801,12 +776,31 @@ interface ViewTransitionMorph {
  * Not a hook — Root lazy-loads this module and constructs one instance.
  */
 function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): ViewTransitionMorph {
+  let runningOpen: { transition: StartedViewTransition; namedTarget: () => HTMLElement | null } | null = null;
+
+  const skipOpenIfActiveItemChanged = () => {
+    if (!runningOpen) return;
+    const namedTarget = runningOpen.namedTarget();
+    // Not named yet: the update callback names whichever item is active.
+    if (!namedTarget) return;
+    const cfg = getConfig();
+    const destination = findDestinationMorphTarget(
+      cfg.activeItemElementRef.current,
+      cfg.itemMorphElementsRef.current,
+      cfg.destinationMorphElementRef.current,
+    );
+    // A shared destination (a Stage `morphRef`) stays put and its live snapshot
+    // shows the new item, so only a morph flying the old item is skipped.
+    if (destination === namedTarget) return;
+    runningOpen.transition.skipTransition?.();
+  };
+
   const open = async () => {
     const {
       decodeMaxWait,
       onBeforeOpenRef,
       beforeOpenAbortRef,
-      triggerElementsRef,
+      triggerAt,
       triggerMorphElementsRef,
       activeItemElementRef,
       itemMorphElementsRef,
@@ -821,25 +815,23 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     const docEl = document.documentElement;
     const gen = closeGenRef.current;
 
-    // Swallow touch panning for the whole open morph — from prepare (viewer
-    // hidden, page not yet locked) through the transition itself, when hit
-    // testing resolves to <html> and an upward pan would expand iOS Safari's
-    // address bar, resizing the viewport mid-morph. Idempotent; released on
-    // every bail path below and in the finished finalizer.
-    const releaseTouchGuard = acquireVtTouchGuard();
+    // Swallow touch panning and wheel for the whole open morph — from prepare
+    // (viewer hidden, page not yet locked) through the transition itself, when
+    // hit testing resolves to <html>: an upward pan would expand iOS Safari's
+    // address bar mid-morph, and a sideways trackpad swipe would trigger the
+    // back gesture. Idempotent; released on every bail path below and in the
+    // finished finalizer.
+    const releaseInputGuard = acquireVtInputGuard('open');
 
     // Fresh controller for this open attempt; Root aborts it when gen bumps.
     const beforeOpenAbort = new AbortController();
     beforeOpenAbortRef.current = beforeOpenAbort;
 
     const triggerIdx = openingTriggerIndexRef.current;
-    // Prefer the exact origin element (click / handle.triggerId) over the
-    // index map — last-registered wins in the map when indexes collide.
-    const triggerEl =
-      openingTriggerElementRef.current ?? triggerElementsRef.current.get(triggerIdx) ?? undefined;
-    const triggerTarget = triggerEl
-      ? findTriggerMorphTarget(triggerEl, triggerMorphElementsRef.current)
-      : null;
+    // Prefer the exact origin element (click / handle.open) over the item's
+    // trigger: several triggers can show one item.
+    const triggerEl = openingTriggerElementRef.current ?? triggerAt(triggerIdx)?.element;
+    const triggerTarget = triggerEl ? findTriggerMorphTarget(triggerEl, triggerMorphElementsRef.current) : null;
     const useCrossfade = shouldUseCrossfade(triggerEl?.dataset.crossfade, 'opening');
 
     // Read the trigger's border-radius NOW, before any writes. At this point the
@@ -881,9 +873,7 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     if (decodeMaxWait > 0) {
       const pendingItemEl = activeItemElementRef.current;
       // Decode waits on the item (Media / image), not a shared Stage surface.
-      const pendingItemTarget = pendingItemEl
-        ? findItemMorphTarget(pendingItemEl, itemMorphElementsRef.current)
-        : null;
+      const pendingItemTarget = pendingItemEl ? findItemMorphTarget(pendingItemEl, itemMorphElementsRef.current) : null;
       // Only actually await when the destination image is still loading. When
       // it's cached (or there's no image), skip the await so the open path stays
       // synchronous and the transition starts on the same tick as the click — no
@@ -900,7 +890,7 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
           if (beforeOpenAbortRef.current === beforeOpenAbort) {
             beforeOpenAbortRef.current = null;
           }
-          releaseTouchGuard();
+          releaseInputGuard();
           return;
         }
       }
@@ -929,20 +919,20 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
         if (getConfig().closeGenRef.current === gen) {
           flushSync(commitAbortPrepare);
         }
-        releaseTouchGuard();
+        releaseInputGuard();
         return;
       }
       if (beforeOpenAbortRef.current === beforeOpenAbort) {
         beforeOpenAbortRef.current = null;
       }
       if (getConfig().closeGenRef.current !== gen) {
-        releaseTouchGuard();
+        releaseInputGuard();
         return;
       }
       // Aborted without throw (signal only) — same cleanup as supersede.
       if (beforeOpenAbort.signal.aborted) {
         flushSync(commitAbortPrepare);
-        releaseTouchGuard();
+        releaseInputGuard();
         return;
       }
     } else if (beforeOpenAbortRef.current === beforeOpenAbort) {
@@ -954,9 +944,10 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     if (shouldWaitForSnapshotRootSettle()) {
       await waitForStableSnapshotRoot();
       waitedSinceMount = true;
+      // Same supersede semantics as the decode await: a newer open/close owns
+      // the tree, so leave it mounted.
       if (getConfig().closeGenRef.current !== gen) {
-        flushSync(commitAbortPrepare);
-        releaseTouchGuard();
+        releaseInputGuard();
         return;
       }
     }
@@ -973,7 +964,7 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       // Same supersede semantics as the decode await: a newer open/close owns
       // the tree — bail before touching document-level morph state.
       if (getConfig().closeGenRef.current !== gen) {
-        releaseTouchGuard();
+        releaseInputGuard();
         return;
       }
     }
@@ -1014,11 +1005,9 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     const toRadius = canMorph ? resolveMorphBorderRadius(itemTargetPrep!) : null;
 
     // In the fallback we force the root crossfade on (`data-ramka-crossfade`)
-    // and set no morph name/radius, so the transition is a clean fade.
+    // and set no morph name, so the transition is a clean fade.
     const morphStateToken = applyMorphState(docEl, 'opening', {
       useCrossfade: canMorph ? useCrossfade : true,
-      fromRadius: canMorph ? fromRadius : null,
-      toRadius,
       preset: getConfig().transitionPreset,
     });
 
@@ -1026,18 +1015,21 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       // Inline `!important` so the document-level isolation rule (which sets
       // `view-transition-name: none !important` on every element during the
       // morph) can't neutralize the one element we actually want captured.
-      // Shape (border-radius) is owned entirely by the VT group CSS + the
-      // from/to vars written above — we never mutate live element radii.
-      setMorphName(triggerTarget!);
+      // Shape (border-radius) is owned by the composited morph's radius track
+      // on the VT group — we never mutate live element radii.
+      setMorphName(triggerTarget!, morphStateToken);
     }
 
     // Restored after the open morph; applied inside the VT callback so only the
     // "new" (destination) snapshot sees the Firefox full-bleed inset.
     let restoreFirefoxCaptureInset: CaptureInsetRestore | null = null;
+    // Kept so `finished` clears this element, not whichever item is active by
+    // then (an arrow key during the morph moves it).
+    let namedItemTarget: HTMLElement | null = null;
 
     const transition = startViewTransition(() => {
       if (canMorph) {
-        clearMorphName(triggerTarget!);
+        clearMorphName(triggerTarget!, morphStateToken);
       }
       // Reveal the already-mounted tree (paint-only flip; no reconciliation).
       // The backdrop + content are part of the root snapshot, which crossfades
@@ -1049,14 +1041,17 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       // Exception: Firefox full-bleed capture inset (below) must measure + write
       // before the new snapshot is taken.
       const itemEl = activeItemElementRef.current;
-      if (canMorph) {
+      // A close that superseded this open has already named and inset its own
+      // target; the Firefox inset below would undo the close's.
+      if (canMorph && morphStateOwner === morphStateToken) {
         const itemTarget = findDestinationMorphTarget(
           itemEl,
           itemMorphElementsRef.current,
           getConfig().destinationMorphElementRef.current,
         );
         if (itemTarget) {
-          setMorphName(itemTarget);
+          setMorphName(itemTarget, morphStateToken);
+          namedItemTarget = itemTarget;
           restoreFirefoxCaptureInset = applyFirefoxFullBleedCaptureInset(itemTarget);
         }
       }
@@ -1070,40 +1065,28 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       // correctFragmentedEndpoint in vt-composited-morph.ts).
       maybeUpgradeToCompositedMorph(transition, { from: fromRadius, to: toRadius }, triggerTarget);
     }
+    const thisOpen = { transition, namedTarget: () => namedItemTarget };
+    runningOpen = thisOpen;
 
     transition.finished.finally(() => {
-      releaseTouchGuard();
+      if (runningOpen === thisOpen) runningOpen = null;
+      releaseInputGuard();
       restoreFirefoxCaptureInset?.();
       restoreFirefoxCaptureInset = null;
-      if (getConfig().closeGenRef.current !== gen) return;
-      const cfg = getConfig();
-      const itemEl = cfg.activeItemElementRef.current;
-      const itemTarget = findDestinationMorphTarget(
-        itemEl,
-        cfg.itemMorphElementsRef.current,
-        cfg.destinationMorphElementRef.current,
-      );
-      if (itemTarget) {
-        clearMorphName(itemTarget);
+      // Ahead of the supersede check: a controlled close bumps the generation
+      // without starting a morph, so nothing else would undo this state.
+      // Both are no-ops once a newer morph owns the name or the state.
+      if (namedItemTarget) {
+        clearMorphName(namedItemTarget, morphStateToken);
       }
       clearMorphState(docEl, morphStateToken);
+      if (getConfig().closeGenRef.current !== gen) return;
+      const cfg = getConfig();
 
       // Reposition the active trigger while the viewer still covers the page
       // (and scroll is locked), so a later close morph lands on-screen with no
       // visible jump at close start. Invisible now; only pays off on close.
-      const openCompleteScroll = resolveScrollTriggerOption(
-        cfg.scrollTriggerIntoView,
-        'onOpenComplete',
-      );
-      if (openCompleteScroll) {
-        const idx = resolveTriggerIndex(
-          cfg.activeIndexRef.current,
-          cfg.morphTo,
-          cfg.openingTriggerIndexRef.current,
-          cfg.triggerElementsRef.current,
-        );
-        scrollTriggerEl(cfg.triggerElementsRef.current.get(idx), openCompleteScroll);
-      }
+      cfg.scrollTriggerOnOpenComplete();
 
       cfg.onOpenComplete();
     });
@@ -1113,10 +1096,12 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     const gen = getConfig().closeGenRef.current;
 
     // Same guard as the open morph: the portal is hidden until close
-    // `finished`, so a touch pan can resolve to <html> and expand Safari's
-    // address bar mid-morph. Acquired synchronously — before any yield — so
-    // the guard covers the frame(s) between the input and the capture too.
-    const releaseTouchGuard = acquireVtTouchGuard();
+    // `finished`, so a touch pan or wheel can resolve to <html> and expand
+    // Safari's address bar or swipe back mid-morph. Acquired synchronously —
+    // before any yield — so the guard covers the frame(s) between the input
+    // and the capture too. It also keeps the momentum of a flick that pulled
+    // the lightbox shut off the page once the close ends.
+    const releaseInputGuard = acquireVtInputGuard('close');
 
     // Heavy documents: run the capture from a rAF callback instead of the
     // input task (Escape / close-button click), so the old snapshot's paint +
@@ -1129,27 +1114,25 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
         // A newer open/close superseded this close during the yield — it owns
         // the document-level morph state now.
         if (getConfig().closeGenRef.current !== gen) {
-          releaseTouchGuard();
+          releaseInputGuard();
           return;
         }
-        runClose(gen, releaseTouchGuard);
+        runClose(gen, releaseInputGuard);
       });
       return;
     }
-    runClose(gen, releaseTouchGuard);
+    runClose(gen, releaseInputGuard);
   };
 
-  const runClose = (gen: number, releaseTouchGuard: () => void) => {
+  const runClose = (gen: number, releaseInputGuard: () => void) => {
     const {
-      morphTo,
       scrollTriggerIntoView,
-      triggerElementsRef,
+      triggerAt,
+      resolveCloseTriggerIndex,
       triggerMorphElementsRef,
       activeItemElementRef,
       itemMorphElementsRef,
       destinationMorphElementRef,
-      openingTriggerIndexRef,
-      activeIndexRef,
       commitClose,
     } = getConfig();
 
@@ -1161,23 +1144,16 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
       itemMorphElementsRef.current,
       destinationMorphElementRef.current,
     );
-    const triggerIdx = resolveTriggerIndex(
-      activeIndexRef.current,
-      morphTo,
-      openingTriggerIndexRef.current,
-      triggerElementsRef.current,
-    );
-    const triggerEl = triggerElementsRef.current.get(triggerIdx);
-    const triggerTarget = triggerEl
-      ? findTriggerMorphTarget(triggerEl, triggerMorphElementsRef.current)
-      : null;
+    const trigger = triggerAt(resolveCloseTriggerIndex());
+    const triggerEl = trigger?.element;
+    const triggerTarget = triggerEl ? findTriggerMorphTarget(triggerEl, triggerMorphElementsRef.current) : null;
     // Mirror open: a morph needs both ends. Naming only the item (no trigger)
     // lifts it out of the root snapshot so chrome fades while the photo sticks,
     // then pops — e.g. controlled open with no Trigger. Fall back to a plain
     // root crossfade instead.
     const canMorph = !!triggerTarget && !!itemTarget;
     const useCrossfade = canMorph
-      ? shouldUseCrossfade(triggerEl?.dataset.crossfade, 'closing')
+      ? trigger?.standIn || shouldUseCrossfade(triggerEl?.dataset.crossfade, 'closing')
       : true;
 
     // Batch all reads before any writes to avoid forced reflow. Resolve to
@@ -1185,12 +1161,10 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     const fromRadius = canMorph ? resolveMorphBorderRadius(itemTarget!) : null;
     const toRadius = canMorph ? resolveMorphBorderRadius(triggerTarget!) : null;
 
-    // Writes — radii go to CSS vars; the VT group interpolates them (no live
-    // border-radius mutation).
+    // Writes — the radii travel to the composited morph's radius track on the
+    // VT group (no live border-radius mutation).
     const morphStateToken = applyMorphState(docEl, 'closing', {
       useCrossfade,
-      fromRadius,
-      toRadius,
       preset: getConfig().transitionPreset,
     });
 
@@ -1212,14 +1186,14 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     let restoreFirefoxCaptureInset: CaptureInsetRestore | null = null;
     if (canMorph) {
       restoreFirefoxCaptureInset = applyFirefoxFullBleedCaptureInset(itemTarget!);
-      setMorphName(itemTarget!);
+      setMorphName(itemTarget!, morphStateToken);
     }
 
     const transition = startViewTransition(() => {
       restoreFirefoxCaptureInset?.();
       restoreFirefoxCaptureInset = null;
       if (canMorph) {
-        clearMorphName(itemTarget!);
+        clearMorphName(itemTarget!, morphStateToken);
       }
       flushSync(commitClose);
       const closeScroll = resolveScrollTriggerOption(scrollTriggerIntoView, 'onClose');
@@ -1227,7 +1201,7 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
         scrollTriggerEl(triggerEl, closeScroll);
       }
       if (canMorph) {
-        setMorphName(triggerTarget!);
+        setMorphName(triggerTarget!, morphStateToken);
       }
     });
     if (canMorph) {
@@ -1238,11 +1212,11 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     }
 
     transition.finished.finally(() => {
-      releaseTouchGuard();
+      releaseInputGuard();
       restoreFirefoxCaptureInset?.();
       restoreFirefoxCaptureInset = null;
       if (canMorph) {
-        clearMorphName(triggerTarget!);
+        clearMorphName(triggerTarget!, morphStateToken);
       }
       clearMorphState(docEl, morphStateToken);
       if (getConfig().closeGenRef.current === gen) {
@@ -1251,7 +1225,7 @@ function createViewTransitionMorph(getConfig: () => ViewTransitionMorphConfig): 
     });
   };
 
-  return { open, close };
+  return { open, close, skipOpenIfActiveItemChanged };
 }
 
 export {
@@ -1259,7 +1233,6 @@ export {
   startViewTransition,
   waitForImageDecode,
   scrollTriggerEl,
-  resolveTriggerIndex,
   resolveScrollTriggerOption,
   getFullBleedAxes,
   isHorizontallyFullBleed,

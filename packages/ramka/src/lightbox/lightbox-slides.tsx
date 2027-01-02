@@ -10,11 +10,20 @@ import { HoistableStyle, REACT_SUPPORTS_STYLE_HOISTING } from './react-style-hoi
 import { SSR_INITIAL_SLIDE_CSS, SSR_INITIAL_SLIDE_HREF } from './ssr-initial-slide';
 import {
   measureSlidesGeometry,
-  slideIndexFromInlinePosition,
-  slideInlinePositionForIndex,
+  slideIndexFromTrackPosition,
+  slideTrackPositionForIndex,
+  slidesGeometryEqual,
   SLIDE_SELECTOR,
+  type SlidesGeometry,
 } from './lightbox-slides-geometry';
-import { readInlineScroll, writeInlineScroll } from './lightbox-direction';
+import {
+  readTrackScroll,
+  trackFlow,
+  trackScrollMax,
+  writeTrackScroll,
+  type LightboxOrientation,
+  type TrackFlow,
+} from './lightbox-direction';
 import { isFirefox } from './is-firefox';
 import { useDirectionMismatchWarning } from './use-direction-mismatch-warning';
 import { useIsServerPaint } from './use-server-paint';
@@ -23,30 +32,33 @@ import { mergeProps } from '../render/merge-props';
 import { useRender } from '../render/use-render';
 
 /**
- * `Lightbox.Slides` — a dedicated, lightbox-only horizontal snap scroller.
+ * `Lightbox.Slides` — a dedicated, lightbox-only snap scroller.
  *
  * ## Why this is lightbox-specific (and not a general scroll gallery)
  *
  * A lightbox carousel is a *very* constrained scroller, and leaning into those
  * constraints is what makes state-sync bulletproof:
  *
- * - **One axis** (horizontal), **center snap**, **mandatory snap**,
+ * - **One axis** (horizontal, or vertical per Root `orientation`), **center
+ *   snap**, **mandatory snap**,
  *   **`scroll-snap-stop: always`** (a fling advances at most one slide,
  *   iOS-Photos style). Slides are usually one viewport wide; they may also be
  *   content-sized (snug around media) as long as snap offsets are measurable.
  *
- * Index sync uses **offset geometry** (`offsetLeft` / `offsetWidth`) — reliable
- * inside a `<dialog>`/portal on mobile Safari, unlike `getBoundingClientRect`.
+ * Index sync uses **offset geometry** (`offsetLeft` / `offsetWidth`, or the
+ * top / height pair on a vertical track) — reliable inside a `<dialog>`/portal
+ * on mobile Safari, unlike `getBoundingClientRect`.
  * The scroller is `position: relative` so it is the slides' `offsetParent`;
  * measurements also subtract a shared ancestor inset when it is not:
  *
- *   offsets[i] = inlineStart(slideᵢ) + widthᵢ/2 − clientWidth/2
- *   index      = nearest offsets[i] to the inline scroll position
- *   (uniform full-bleed tracks still use the O(1) round((inline−base)/step) path)
+ *   offsets[i] = trackStart(slideᵢ) + sizeᵢ/2 − clientSize/2
+ *   index      = nearest offsets[i] to the track scroll position
+ *   (uniform full-bleed tracks still use the O(1) round((position−base)/step) path)
  *
- * Positions are **inline** (distance from the inline-start edge), so index order
- * and position order agree in both reading directions. `lightbox-direction.ts`
- * converts to and from physical `scrollLeft`, which runs negative under RTL.
+ * Positions are **track** positions (distance from the track's start edge), so
+ * index order and position order agree in every direction. `lightbox-direction.ts`
+ * converts to and from physical `scrollLeft` (negative under RTL) or
+ * `scrollTop`.
  *
  * ## Eventual-scroll-position authority (the reliability core)
  *
@@ -132,14 +144,21 @@ interface LightboxSlidesProps extends useRender.ComponentProps<'div', LightboxSl
   ssrSlideShift?: boolean;
 }
 
+/** Engine seams for `Lightbox.VirtualSlides`; never part of the public props. */
+interface LightboxSlidesEngineProps extends LightboxSlidesProps {
+  /** Geometry over the whole collection, not just the slides in the DOM. */
+  measureGeometry?: (viewport: HTMLElement, flow: TrackFlow) => SlidesGeometry;
+  /** The slide element at a collection index, or `null` when it isn't mounted. */
+  resolveSlideElement?: (viewport: HTMLElement, index: number) => HTMLElement | null;
+}
+
 /**
  * Quiet gap (ms without a scroll event) after which we treat a user scroll as
  * finished — used only in engines without a *reliable* `scrollend` (Safari
  * < 17.4 has none; Gecko advertises it but often never fires it after a wheel
  * scroll settles through snap — see `scrollendReliable`). Must not run
- * alongside a reliable `scrollend`: a trackpad swipe that turns from
- * horizontal to vertical stops producing `scroll` events
- * (`overflow-y: hidden`) while the gesture is still down, and unlocking on
+ * alongside a reliable `scrollend`: a trackpad swipe that turns across
+ * the track stops producing `scroll` events (the cross axis is hidden) while the gesture is still down, and unlocking on
  * that quiet gap lets pull-to-dismiss start mid-swipe. `scrollend` fires when
  * the user has released and the scroller is at rest.
  */
@@ -153,25 +172,39 @@ const SCROLL_IDLE_MS = 140;
 const REPAINT_IDLE_MS = 120;
 
 /** Must match the slides viewport React `style.scrollSnapType`. */
-const SLIDES_SCROLL_SNAP_TYPE = 'x mandatory';
+function slidesScrollSnapType(orientation: LightboxOrientation): string {
+  return orientation === 'vertical' ? 'y mandatory' : 'x mandatory';
+}
+
+function slideElementAt(viewport: HTMLElement, index: number): HTMLElement | null {
+  return viewport.querySelectorAll<HTMLElement>(SLIDE_SELECTOR)[index] ?? null;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
 }
-
 
 const slidesStateAttributesMapping = {
   activeIndex: (value: unknown) => ({ 'data-active-index': String(value) }),
   direction: (value: unknown) => ({ 'data-direction': String(value) }),
 };
 
-const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
+const LightboxSlidesEngine = React.forwardRef<HTMLDivElement, LightboxSlidesEngineProps>(
   function LightboxSlides(props, forwardedRef) {
-    const { render, preload = 1, ssrSlideShift = false, style, ...elementProps } = props;
+    const {
+      render,
+      preload = 1,
+      ssrSlideShift = false,
+      style,
+      measureGeometry = measureSlidesGeometry,
+      resolveSlideElement = slideElementAt,
+      ...elementProps
+    } = props;
     const {
       activeIndex,
       direction,
       dir,
+      orientation,
       setActiveIndex,
       navigationLockedRef,
       itemCount,
@@ -179,6 +212,11 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
       slidesGeometryRef,
       notifySlidesViewport,
     } = useLightboxContext();
+    const flow = trackFlow(orientation, dir);
+    const vertical = orientation === 'vertical';
+    const snapType = slidesScrollSnapType(orientation);
+    const snapTypeRef = React.useRef(snapType);
+    snapTypeRef.current = snapType;
     const { activeZoomRef } = useLightboxZoomPublish();
     const styleNonce = useLightboxStyleNonce();
 
@@ -206,6 +244,13 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
      * user swipe or the active item jumps. See `overflow-anchor: none` + RO.
      */
     const resizingRef = React.useRef(false);
+    /**
+     * Viewport client size when `geometryRef` was last measured. A size that
+     * no longer matches means the geometry may describe a layout that is gone
+     * — see `refitIfResized`. A matching size proves nothing: content-sized
+     * slides can change width while the viewport keeps its size.
+     */
+    const measuredSizeRef = React.useRef({ width: 0, height: 0 });
     /** Bumps on every resize pass so superseded re-snap rAF tails no-op. */
     const resizeGenRef = React.useRef(0);
     const repaintTimerRef = React.useRef(0);
@@ -232,7 +277,7 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
      * until the next gesture that happened to scroll. While set, the idle
      * fallback runs even in `scrollend` engines. Safe: all fingers are up, so
      * any further scroll events are pure momentum and a quiet gap after them
-     * IS a settle — the trackpad hazard (a swipe turning vertical mid-gesture)
+     * IS a settle — the trackpad hazard (a swipe turning across the track mid-gesture)
      * cannot apply, and wheel input never sets this flag. `scrollend` stays
      * the fast path; the quiet-gap timer is the guaranteed release. Cleared
      * when the next touch sequence starts, so an in-progress drag keeps
@@ -286,7 +331,7 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
         if (!node && prev) {
           // Unmount mid-jump: never leave the host with snap suppressed.
           snapSuppressDepthRef.current = 0;
-          prev.style.scrollSnapType = SLIDES_SCROLL_SNAP_TYPE;
+          prev.style.scrollSnapType = snapTypeRef.current;
         }
         notifySlidesViewport();
         if (typeof forwardedRef === 'function') forwardedRef(node);
@@ -299,24 +344,27 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
 
     const indexFromScroll = React.useCallback(
       (viewport: HTMLElement): number => {
-        return slideIndexFromInlinePosition(readInlineScroll(viewport, dir), geometryRef.current);
+        return slideIndexFromTrackPosition(readTrackScroll(viewport, flow), geometryRef.current);
       },
-      [dir],
+      [flow],
     );
 
     // Force WebKit to re-rasterize a slide's tile (a synchronous visibility
     // toggle with a reflow between — no frame ever paints it hidden, so it can't
     // flicker). Fixes the half-decoded image Safari leaves after a long jump.
-    const repaintSlide = React.useCallback((index: number) => {
-      const viewport = viewportRef.current;
-      if (!viewport) return;
-      const slide = viewport.querySelectorAll<HTMLElement>(SLIDE_SELECTOR)[index];
-      if (!slide) return;
-      const previous = slide.style.visibility;
-      slide.style.visibility = 'hidden';
-      void slide.offsetWidth;
-      slide.style.visibility = previous;
-    }, []);
+    const repaintSlide = React.useCallback(
+      (index: number) => {
+        const viewport = viewportRef.current;
+        if (!viewport) return;
+        const slide = resolveSlideElement(viewport, index);
+        if (!slide) return;
+        const previous = slide.style.visibility;
+        slide.style.visibility = 'hidden';
+        void slide.offsetWidth;
+        slide.style.visibility = previous;
+      },
+      [resolveSlideElement],
+    );
 
     // Jump to a slide's exact snap offset. Only ever runs while the scroller is
     // at rest — a user scroll locks discrete navigation upstream (see
@@ -332,16 +380,11 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
       (index: number) => {
         const viewport = viewportRef.current;
         if (!viewport) return;
-        // `max` is the largest *inline* position, which is direction-agnostic —
+        // `max` is the largest *track* position, which is direction-agnostic —
         // the physical range is `[0, max]` in LTR and `[-max, 0]` in RTL, and
-        // `writeInlineScroll` handles that.
-        const max = viewport.scrollWidth - viewport.clientWidth;
-        const target = clamp(
-          slideInlinePositionForIndex(index, geometryRef.current),
-          0,
-          max > 0 ? max : 0,
-        );
-        if (Math.abs(readInlineScroll(viewport, dir) - target) < 1) {
+        // `writeTrackScroll` handles that.
+        const target = clamp(slideTrackPositionForIndex(index, geometryRef.current), 0, trackScrollMax(viewport, flow));
+        if (Math.abs(readTrackScroll(viewport, flow) - target) < 1) {
           return;
         }
 
@@ -354,22 +397,22 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
         }
         snapSuppressDepthRef.current += 1;
 
-        writeInlineScroll(viewport, dir, target);
+        writeTrackScroll(viewport, flow, target);
         requestAnimationFrame(() => {
           const vp = viewportRef.current;
           // Always release our suppress slot — even when this jump was
           // superseded — so snap cannot stick at `none`.
           snapSuppressDepthRef.current = Math.max(0, snapSuppressDepthRef.current - 1);
           if (vp && snapSuppressDepthRef.current === 0) {
-            vp.style.scrollSnapType = SLIDES_SCROLL_SNAP_TYPE;
+            vp.style.scrollSnapType = snapTypeRef.current;
           }
           if (!vp || gen !== jumpGenRef.current) return;
-          if (Math.abs(readInlineScroll(vp, dir) - target) >= 1) {
+          if (Math.abs(readTrackScroll(vp, flow) - target) >= 1) {
             // Keep the programmatic window open through the restore write so its
             // scroll event can't take the user-fling lock.
             programmaticRef.current = true;
             jumpTargetRef.current = target;
-            writeInlineScroll(vp, dir, target);
+            writeTrackScroll(vp, flow, target);
           }
           requestAnimationFrame(() => {
             if (gen !== jumpGenRef.current) return;
@@ -382,67 +425,90 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
           });
         });
       },
-      [repaintSlide, dir],
+      [repaintSlide, flow],
     );
 
-    // Measure on mount / item-count change, and re-center on viewport resize so
-    // the active slide stays centered (a fractional scrollLeft would otherwise
-    // drift after a resize).
+    const measure = React.useCallback(
+      (viewport: HTMLElement) => {
+        measuredSizeRef.current = { width: viewport.clientWidth, height: viewport.clientHeight };
+        geometryRef.current = measureGeometry(viewport, flow);
+      },
+      [flow, measureGeometry],
+    );
+
+    // Re-measure after a viewport resize and, when the slides moved, re-pin
+    // the active slide so it stays centered (a fractional scrollLeft would
+    // otherwise drift, and the stale one would read as another slide). Runs
+    // from the ResizeObserver, and from the scroll handlers through
+    // `refitIfResized` when they see the resize first.
+    //
+    // ResizeObserver fires an initial callback on `observe()` with the current
+    // size. In a real browser we already measured the same values in the
+    // layout effect below, so re-centering from that initial callback is a
+    // redundant scroll write landing *during the open commit* (it dirties
+    // layout, forcing the next read to reflow). Only re-center when geometry
+    // actually changed — genuine resizes still work, and the no-op initial
+    // callback is skipped. See LIGHTBOX_PERF.md.
+    const refit = React.useCallback(() => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const prev = geometryRef.current;
+      measure(viewport);
+      if (prev && slidesGeometryEqual(prev, geometryRef.current)) return;
+
+      // Hold scroll→index updates: layout leaves scrollLeft in stale px while
+      // slide widths (% / cqw) change, so nearest-index math picks the wrong
+      // slide until we re-snap. Chrome's snap-after-layout helps; Safari less
+      // so — we always pin `activeIndex` and ignore mid-resize scroll echoes.
+      const gen = (resizeGenRef.current += 1);
+      resizingRef.current = true;
+      pinchInterruptedRef.current = false;
+      touchLiftedWhileLockedRef.current = false;
+      navigationLockedRef.current = false;
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = 0;
+
+      notifySlidesViewport();
+      scrollToIndex(activeIndexRef.current);
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (gen !== resizeGenRef.current) return;
+          // Second pin after UA snap-after-layout / anchoring has settled.
+          scrollToIndex(activeIndexRef.current);
+          resizingRef.current = false;
+        });
+      });
+    }, [measure, scrollToIndex, notifySlidesViewport, navigationLockedRef]);
+
+    // A window resize lays the slides out again, and the browser scrolls to
+    // keep the snapped slide in place. In Chromium, Safari and Firefox that
+    // scroll and its `scrollend` can reach the scroll handlers before the
+    // ResizeObserver callback, while `geometryRef` still describes the old
+    // layout and the new position reads as another slide. Each scroll entry
+    // point calls this first: when the viewport size no longer matches the
+    // last measurement it runs the observer's `refit` early, and the
+    // observer's later pass finds nothing changed.
+    const refitIfResized = React.useCallback(() => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const size = measuredSizeRef.current;
+      if (viewport.clientWidth !== size.width || viewport.clientHeight !== size.height) {
+        refit();
+      }
+    }, [refit]);
+
+    // Measure on mount / item-count change, and refit on viewport resize.
     React.useLayoutEffect(() => {
       const viewport = viewportRef.current;
       if (!viewport) return;
-      geometryRef.current = measureSlidesGeometry(viewport, dir);
+      measure(viewport);
       notifySlidesViewport();
 
-      // ResizeObserver fires an initial callback on `observe()` with the current
-      // size. In a real browser we already measured the same values in the
-      // layout effect above, so re-centering from that initial callback is a
-      // redundant scroll write landing *during the open commit* (it dirties
-      // layout, forcing the next read to reflow). Only re-center when geometry
-      // actually changed — genuine resizes still work, and the no-op initial
-      // callback is skipped. See LIGHTBOX_PERF.md.
-      const observer = new ResizeObserver(() => {
-        const prev = geometryRef.current;
-        const next = measureSlidesGeometry(viewport, dir);
-        geometryRef.current = next;
-        if (
-          prev &&
-          next.base === prev.base &&
-          next.step === prev.step &&
-          next.count === prev.count &&
-          next.offsets.length === prev.offsets.length &&
-          next.offsets.every((offset, i) => offset === prev.offsets[i])
-        ) {
-          return;
-        }
-
-        // Hold scroll→index updates: layout leaves scrollLeft in stale px while
-        // slide widths (% / cqw) change, so nearest-index math picks the wrong
-        // slide until we re-snap. Chrome's snap-after-layout helps; Safari less
-        // so — we always pin `activeIndex` and ignore mid-resize scroll echoes.
-        const gen = (resizeGenRef.current += 1);
-        resizingRef.current = true;
-        pinchInterruptedRef.current = false;
-        touchLiftedWhileLockedRef.current = false;
-        navigationLockedRef.current = false;
-        window.clearTimeout(idleTimerRef.current);
-        idleTimerRef.current = 0;
-
-        notifySlidesViewport();
-        scrollToIndex(activeIndexRef.current);
-
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            if (gen !== resizeGenRef.current) return;
-            // Second pin after UA snap-after-layout / anchoring has settled.
-            scrollToIndex(activeIndexRef.current);
-            resizingRef.current = false;
-          });
-        });
-      });
+      const observer = new ResizeObserver(refit);
       observer.observe(viewport);
       return () => observer.disconnect();
-    }, [itemCount, scrollToIndex, notifySlidesViewport, navigationLockedRef, dir]);
+    }, [itemCount, measure, refit, notifySlidesViewport]);
 
     // Drive scroll position from the active index. Skip when the viewport is
     // already showing it (our own swipe-derived updates, which must not
@@ -486,7 +552,7 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
       // Scrolling has fully stopped: unlock and reconcile the marker to the
       // resting position (in case a fling ended between two derived slides).
       // True once a real `scroll` event has fired for the current lock. Touch
-      // can lock speculatively (horizontal slide at 1×) with no compositor
+      // can lock speculatively (a slide along the track at 1×) with no compositor
       // scroll — and then nothing emits `scrollend`.
       let sawScrollSinceLock = false;
       let frame = 0;
@@ -502,6 +568,7 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
         touchLiftedWhileLockedRef.current = false;
         navigationLockedRef.current = false;
         programmaticRef.current = false;
+        refitIfResized();
         // Resize re-snap owns the marker — don't adopt a stale mid-layout index.
         if (resizingRef.current) {
           return;
@@ -523,18 +590,14 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
         window.clearTimeout(idleTimerRef.current);
         idleTimerRef.current = 0;
         // `scrollend` is the settle signal (user released, scroller at rest).
-        // A quiet gap is not: turning a trackpad swipe vertical stops `scroll`
+        // A quiet gap is not: turning a trackpad swipe across the track stops `scroll`
         // events without ending the gesture. Only engines without a *reliable*
         // `scrollend` (Safari < 17.4, Firefox — see above) fall back to idle —
         // unless a trackpad pinch aborted the swipe (`scrollend` often never
         // comes) or the last finger already lifted while locked (iOS Safari
         // can drop `scrollend` after an interrupted rubber-band bounce — see
         // `touchLiftedWhileLockedRef`).
-        if (
-          scrollendReliable &&
-          !pinchInterruptedRef.current &&
-          !touchLiftedWhileLockedRef.current
-        ) {
+        if (scrollendReliable && !pinchInterruptedRef.current && !touchLiftedWhileLockedRef.current) {
           return;
         }
         idleTimerRef.current = window.setTimeout(settle, SCROLL_IDLE_MS);
@@ -551,14 +614,14 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
         armIdleFallback();
       };
 
-      const isParkedOnJumpTarget = () =>
-        Math.abs(readInlineScroll(viewport, dir) - jumpTargetRef.current) < 1;
+      const isParkedOnJumpTarget = () => Math.abs(readTrackScroll(viewport, flow) - jumpTargetRef.current) < 1;
 
       const process = () => {
         frame = 0;
         // Entire programmatic jump window (exact set + snap restore): ignore.
         // Clearing happens in `scrollToIndex`'s rAF tail — do not clear here on
         // "near target", or the restore frame's scroll is misclassified as a fling.
+        refitIfResized();
         if (programmaticRef.current || resizingRef.current) {
           // Race: `onScroll` may have locked in the same frame before
           // `scrollToIndex` flipped `programmaticRef`. Undo the false fling
@@ -595,6 +658,7 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
         // the lock lets zoom arm a pinch mid-swipe. Skip programmatic jumps and
         // open/snap echoes still parked on the jump target (those used to leave
         // `navigationLockedRef` stuck true on the first slide).
+        refitIfResized();
         if (!programmaticRef.current && !resizingRef.current && !isParkedOnJumpTarget()) {
           lockUserScroll();
           sawScrollSinceLock = true;
@@ -605,8 +669,9 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
       // iOS Safari often starts compositor scrolling without delivering
       // `pointermove` to Zoom — so a second finger can arm a pinch before the
       // first `scroll` event flips the lock. Capture-phase touch listeners lock
-      // at 1× as soon as a single finger slides horizontally (or a second finger
-      // lands after that). Vertical slides are pull-to-dismiss — do not lock.
+      // at 1× as soon as a single finger slides along the track (or a second
+      // finger lands after that). Cross-axis slides are pull-to-dismiss — do
+      // not lock.
       // When already zoomed, don't lock from touch alone — that would abort
       // one-finger pan / intentional pinch via `isScrollingRef`.
       const TOUCH_LOCK_PX = 10;
@@ -642,7 +707,7 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
       const onTouchMove = (event: TouchEvent) => {
         // Leftover finger after a pinch is not a gallery swipe — snap-back
         // often reports 1× while that finger is still down, and treating it as
-        // a horizontal slide would lock with no `scroll`/`scrollend`.
+        // a track swipe would lock with no `scroll`/`scrollend`.
         if (hadMultiTouch) return;
         if (event.touches.length !== 1 || !sawSingleFinger || singleFingerSlid) return;
         const touch = event.touches[0]!;
@@ -652,8 +717,9 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
           return;
         }
         singleFingerSlid = true;
-        // Horizontal slide → gallery swipe. Vertical → pull-to-dismiss.
-        if (isAtRestZoom() && Math.abs(dx) >= Math.abs(dy)) {
+        // Along the track → gallery swipe. Across it → pull-to-dismiss.
+        const alongTrack = vertical ? Math.abs(dy) >= Math.abs(dx) : Math.abs(dx) >= Math.abs(dy);
+        if (isAtRestZoom() && alongTrack) {
           lockUserScroll();
         }
       };
@@ -718,12 +784,9 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
         viewport.removeEventListener('touchend', onTouchEnd, true);
         viewport.removeEventListener('touchcancel', onTouchEnd, true);
       };
-    }, [indexFromScroll, setActiveIndex, navigationLockedRef, activeZoomRef, dir]);
+    }, [indexFromScroll, setActiveIndex, navigationLockedRef, activeZoomRef, refitIfResized, flow, vertical]);
 
-    const state = React.useMemo<LightboxSlidesState>(
-      () => ({ activeIndex, direction }),
-      [activeIndex, direction],
-    );
+    const state = React.useMemo<LightboxSlidesState>(() => ({ activeIndex, direction }), [activeIndex, direction]);
 
     return (
       <LightboxSlidesPreloadContext.Provider value={preload}>
@@ -771,16 +834,29 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
               // real navigation. Adding a tab stop here would insert a stop
               // with nothing to operate and hand the same arrow keys a second
               // (native, non-snapping) handler.
-              'data-orientation': 'horizontal',
+              'data-orientation': orientation,
               // The scroller assumptions, baked in. Consumers can still layer
               // gap/padding/scrollbar-hiding via className/style; the offset-based
               // geometry accounts for any gap automatically.
               style: {
                 display: 'flex',
-                overflowX: 'auto',
-                overflowY: 'hidden',
-                overscrollBehaviorX: 'contain',
-                scrollSnapType: SLIDES_SCROLL_SNAP_TYPE,
+                ...(vertical
+                  ? ({
+                      flexDirection: 'column',
+                      overflowX: 'hidden',
+                      overflowY: 'auto',
+                      // Both axes: Firefox takes a wheel's overscroll behavior
+                      // from the scroller it latched to even on the axis that
+                      // scroller can't move, so `auto` on X turns a sideways
+                      // trackpad pull into the browser's back/forward swipe.
+                      overscrollBehavior: 'contain',
+                      // Native pan only along the track: a sideways drag is
+                      // pull-to-dismiss, and `pan-x` would let the browser
+                      // claim it and cancel the pointer stream.
+                      touchAction: 'pan-y',
+                    } as const)
+                  : ({ overflowX: 'auto', overflowY: 'hidden', overscrollBehaviorX: 'contain' } as const)),
+                scrollSnapType: snapType,
                 // Programmatic navigation sets scrollLeft directly (instant); a
                 // smooth scroll-behavior here would turn those exact jumps into
                 // animations that snap-stop:always could intercept.
@@ -835,7 +911,7 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
                       overflowY: 'clip',
                       scrollSnapType: 'none',
                       [LightboxSlidesCssVars.ssrIndex]: activeIndex,
-                      [LightboxSlidesCssVars.ssrShiftSign]: dir === 'rtl' ? 1 : -1,
+                      [LightboxSlidesCssVars.ssrShiftSign]: flow === 'rtl' ? 1 : -1,
                     } as React.CSSProperties)
                   : null),
               },
@@ -849,7 +925,11 @@ const LightboxSlides = React.forwardRef<HTMLDivElement, LightboxSlidesProps>(
   },
 );
 
-LightboxSlides.displayName = 'LightboxSlides';
+LightboxSlidesEngine.displayName = 'LightboxSlides';
 
-export { LightboxSlides, useSlidesPreload };
+const LightboxSlides: React.ForwardRefExoticComponent<
+  React.PropsWithoutRef<LightboxSlidesProps> & React.RefAttributes<HTMLDivElement>
+> = LightboxSlidesEngine;
+
+export { LightboxSlides, LightboxSlidesEngine, useSlidesPreload };
 export type { LightboxSlidesProps, LightboxSlidesState };

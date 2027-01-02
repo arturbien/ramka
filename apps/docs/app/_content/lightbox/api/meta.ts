@@ -8,6 +8,8 @@
 export type EnumExtract = {
   enumName: string;
   file: string;
+  /** Drop these members, by value (a part that shares an enum but never sets them). */
+  exclude?: string[];
 };
 
 export type ExtractSpec =
@@ -57,7 +59,7 @@ export const lightboxApiMeta: ApiPartMeta[] = [
     id: 'api-root',
     name: 'Root',
     description:
-      'Groups all parts of the lightbox and owns open state, active index, view-transition morph, scroll locking, and the active-zoom bridge. Pass handle from Lightbox.createHandle() for imperative control and detached Triggers. Prefer onOpenChangeComplete for post-motion work; use scrollTriggerIntoView so close morphs land on-screen when the page scrolled while open.',
+      'Groups all parts of the lightbox and owns open state, the active item (value, by itemId), view-transition morph, scroll locking, and the active-zoom bridge. Pass handle from Lightbox.createHandle() for imperative control and detached Triggers. Prefer onOpenChangeComplete for post-motion work; use scrollTriggerIntoView so close morphs land on-screen when the page scrolled while open.',
     extract: {
       kind: 'interface-props',
       typeName: 'LightboxRootProps',
@@ -68,12 +70,12 @@ export const lightboxApiMeta: ApiPartMeta[] = [
     id: 'api-trigger',
     name: 'Trigger',
     description:
-      'Opens the lightbox at a given index and is the morph source (view transitions on by default). Carries the Base UI dialog-trigger disclosure semantics: aria-haspopup="dialog", aria-controls pointing at the dialog while open, and aria-expanded set only on the trigger that opened it. Pass handle + id to use outside Root or for handle.open(..., { triggerId }). Prefer render-prop children to attach imageRef / morphRef.',
+      'Opens the lightbox at the Item with the same itemId and is the morph source (view transitions on by default). Carries the Base UI dialog-trigger disclosure semantics: aria-haspopup="dialog", and aria-controls / aria-expanded on the trigger that opened the dialog. Pass handle to use it outside Root. Prefer render-prop children to attach imageRef / morphRef.',
     extract: {
       kind: 'interface-props',
-      typeName: 'LightboxTriggerProps',
+      typeName: 'LightboxTriggerAllProps',
       file: 'lightbox-trigger.tsx',
-      includeInherited: ['render'],
+      includeInherited: ['handle', 'crossfade', 'children', 'render'],
     },
     attributesFrom: {
       enumName: 'LightboxTriggerDataAttributes',
@@ -204,7 +206,7 @@ export const lightboxApiMeta: ApiPartMeta[] = [
     id: 'api-slides',
     name: 'Slides',
     description:
-      'Default layout: horizontal snap carousel wired to the active index. Emits role="group" — the WAI-ARIA carousel container — and you pass the translated aria-roledescription="carousel" plus an aria-label / aria-labelledby naming the gallery (leave the word "carousel" out of the name; the roledescription already says it). Gates Item contents via `preload`; put Slide → Item → Zoom → Media inside. Consumer CSS sizes each Slide snap box (e.g. flex 0 0 100% for full-bleed); index geometry measures offsetLeft/offsetWidth. While the user is flinging, navigation is locked so pull-to-dismiss and zoom chrome do not fight the scroll.',
+      'Default layout: horizontal snap carousel wired to the active item. Emits role="group" — the WAI-ARIA carousel container — and you pass the translated aria-roledescription="carousel" plus an aria-label / aria-labelledby naming the gallery (leave the word "carousel" out of the name; the roledescription already says it). Gates Item contents via `preload`; put Slide → Item → Zoom → Media inside. Consumer CSS sizes each Slide snap box (e.g. flex 0 0 100% for full-bleed); index geometry measures offsetLeft/offsetWidth. While the user is flinging, navigation is locked so pull-to-dismiss and zoom chrome do not fight the scroll.',
     extract: {
       kind: 'interface-props',
       typeName: 'LightboxSlidesProps',
@@ -215,6 +217,24 @@ export const lightboxApiMeta: ApiPartMeta[] = [
     attributesFrom: {
       enumName: 'LightboxSlidesDataAttributes',
       file: 'lightbox-data-attributes.ts',
+    },
+  },
+  {
+    id: 'api-virtual-slides',
+    name: 'VirtualSlides',
+    description:
+      'Slides for very large galleries: only a window of slides around the active one is in the DOM, and two empty spacers stand in for the rest, so the native scroll-snap track keeps its full length, snap positions and scroll offset. Same scroll engine, props and data attributes as Slides. Children is a function `(index, itemId) => <Lightbox.Slide>…</Lightbox.Slide>` called for the mounted window. Requires `itemIds` on Root (the whole gallery in viewer order, which also sets the item count). Slides must be uniform and scrollport-wide (`flex: 0 0 100%`); the track `gap` is read from CSS. `ssrSlideShift` is not supported.',
+    extract: {
+      kind: 'interface-props',
+      typeName: 'LightboxVirtualSlidesProps',
+      file: 'lightbox-virtual-slides.tsx',
+      includeInherited: ['render'],
+      exclude: ['className'],
+    },
+    attributesFrom: {
+      enumName: 'LightboxSlidesDataAttributes',
+      file: 'lightbox-data-attributes.ts',
+      exclude: ['data-ssr-shift'],
     },
   },
   {
@@ -322,7 +342,7 @@ export const lightboxApiMeta: ApiPartMeta[] = [
     id: 'api-thumbnail-strip',
     name: 'ThumbnailStrip',
     description:
-      'Scroll-linked thumbnail strip root. Always centers the active thumbnail on the midline (Photos-style): owns overflow clip, measured midline track padding (from registered Thumbnail nodes — not role=tab queries), and Slides→track sync via native ScrollTimeline + WAAPI (JS scroll→transform fallback when ScrollTimeline is unavailable). Compose with ThumbnailStripTrack + Thumbnails; optional midline selection chrome is plain consumer markup (strip root is position:relative). Discrete nav (pointer thumb, keyboard, Previous/Next) goes through ThumbnailStrip (DocumentTimeline WAAPI track scrub via scrubOnSelect; element-scoped Slides view transition on pointer select via selectViewTransition — tune with --lightbox-select-vt-duration / --lightbox-select-vt-easing on Slides; optional wrapSelectCommit(commit, slides, index) to arm consumer WAAPI such as an indicator scrub before the scroll jump). Keyboard / Previous / Next keep an instant stage commit while the strip still scrubs. Flex/gap/thumb size remain consumer CSS.',
+      'Scroll-linked thumbnail strip root. Always centers the active thumbnail on the midline (Photos-style): owns overflow clip, measured midline track padding (from registered Thumbnail nodes — not role=tab queries), and Slides→track sync via native ScrollTimeline + WAAPI (JS scroll→transform fallback when ScrollTimeline is unavailable). Compose with ThumbnailStripTrack + Thumbnails; optional midline selection chrome is plain consumer markup (strip root is position:relative). Discrete nav (pointer thumb, keyboard, Previous/Next) goes through ThumbnailStrip (DocumentTimeline WAAPI track scrub via scrubOnSelect; optional wrapSelectCommit(commit, slides, index) to arm consumer WAAPI such as an indicator scrub before the scroll jump). Flex/gap/thumb size remain consumer CSS.',
     extract: {
       kind: 'interface-props',
       typeName: 'LightboxThumbnailStripProps',
@@ -426,6 +446,17 @@ export const documentViewTransitionMeta: ApiPartMeta = {
 };
 
 export const hooksApiMeta: ApiPartMeta[] = [
+  {
+    id: 'api-use-payload',
+    name: 'useLightboxPayload',
+    description:
+      'Payload of the current open (the opening Trigger’s payload, or handle.open(itemId, { payload })), for a viewer rendered as a plain Root child — so one Root can wrap a whole feed. Re-renders its caller only when an open brings a new payload, never on navigation, zoom or close. Performance: call it (and useLightboxContext) in the viewer, not in feed rows — a row that reads lightbox state re-renders on every change.',
+    extract: {
+      kind: 'hook-return',
+      functionName: 'useLightboxPayload',
+      file: 'lightbox-context.tsx',
+    },
+  },
   {
     id: 'api-use-trigger-context',
     name: 'useLightboxTriggerContext',

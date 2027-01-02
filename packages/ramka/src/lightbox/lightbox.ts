@@ -92,6 +92,7 @@
  *                     Render-function `morphRef` opts the surface (or a
  *                     descendant) in as the shared VT capture destination.
  *   Slides/Slide    — Horizontal snap carousel; preload-gates Item contents
+ *   VirtualSlides   — Slides that mount only a window around the active slide
  *   Item            — Individual media item with lazy-load support. Its render
  *                     function exposes `imageRef` / `morphRef` (escape hatches;
  *                     prefer Media for the common case)
@@ -122,6 +123,7 @@ export { LightboxStage as Stage } from './lightbox-stage';
 export { LightboxItem as Item } from './lightbox-item';
 export { LightboxMedia as Media } from './lightbox-media';
 export { LightboxSlides as Slides } from './lightbox-slides';
+export { LightboxVirtualSlides as VirtualSlides } from './lightbox-virtual-slides';
 export { LightboxSlide as Slide } from './lightbox-slide';
 export { LightboxPrevious as Previous } from './lightbox-previous';
 export { LightboxNext as Next } from './lightbox-next';
@@ -142,7 +144,16 @@ export type {
   LightboxBeforeOpenContext,
   LightboxBeforeClose,
   LightboxBeforeCloseContext,
+  LightboxFinalFocus,
+  LightboxFinalFocusContext,
 } from './lightbox-root';
+export type {
+  ScrollTriggerIntoView as LightboxScrollTriggerIntoView,
+  ScrollTriggerOption as LightboxScrollTriggerOption,
+  ScrollTriggerMoment as LightboxScrollTriggerMoment,
+  ScrollTriggerReveal as LightboxScrollTriggerReveal,
+  ScrollTriggerRevealDetails as LightboxScrollTriggerRevealDetails,
+} from './scroll-trigger';
 export type { LightboxViewTransitionPreset } from './vt-timing';
 export type {
   LightboxTriggerProps,
@@ -158,6 +169,7 @@ export type { LightboxStageProps, LightboxStageState, LightboxStageRenderState }
 export type { LightboxItemProps, LightboxItemState, LightboxItemRenderState } from './lightbox-item';
 export type { LightboxMediaProps, LightboxMediaState, LightboxMediaContextValue } from './lightbox-media';
 export type { LightboxSlidesProps, LightboxSlidesState } from './lightbox-slides';
+export type { LightboxVirtualSlidesProps } from './lightbox-virtual-slides';
 export type { LightboxSlideProps } from './lightbox-slide';
 export type { LightboxPreviousProps, LightboxPreviousState } from './lightbox-previous';
 export type { LightboxNextProps, LightboxNextState } from './lightbox-next';
@@ -168,7 +180,7 @@ export type { LightboxThumbnailProps, LightboxThumbnailState } from './lightbox-
 export type { LightboxThumbnailStripProps, LightboxThumbnailStripState } from './lightbox-thumbnail-strip';
 export type { LightboxThumbnailStripTrackProps } from './lightbox-thumbnail-strip-track';
 export type { NavigationSource } from './lightbox-context';
-export type { TextDirection } from './lightbox-direction';
+export type { LightboxOrientation, LightboxPullAxis, LightboxPullToClose, TextDirection } from './lightbox-direction';
 export type { LightboxZoomProps, LightboxZoomState, LightboxZoomRef } from './lightbox-zoom';
 export type { LightboxZoomInProps, LightboxZoomInState } from './lightbox-zoom-in';
 export type { LightboxZoomOutProps, LightboxZoomOutState } from './lightbox-zoom-out';

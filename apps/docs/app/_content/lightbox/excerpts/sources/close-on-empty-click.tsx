@@ -23,7 +23,7 @@ export function CloseOnEmptyClickExcerpt() {
           </div>
           <Lightbox.Slides>
             <Lightbox.Slide>
-              <Lightbox.Item index={0}>
+              <Lightbox.Item index={0} itemId={src}>
                 <Lightbox.Zoom>
                   <Lightbox.Media>
                     <img src={src} alt={alt} />

@@ -26,20 +26,16 @@
  */
 
 import * as React from 'react';
-import {
-  GalleryHorizontalIcon,
-  RectangleHorizontalIcon,
-  XIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from 'lucide-react';
+import { GalleryHorizontalIcon, RectangleHorizontalIcon, XIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
+import { useLightboxContext } from '@ramka/react';
 import * as RamkaLightbox from '@ramka/react/lightbox';
 
 import { cn } from '@/lib/utils';
 
 /** Item shape for `Lightbox.Gallery` — pass real intrinsic pixel size. */
 export type LightboxItem = {
-  id?: string | number;
+  /** Stable id for this photo — becomes the Item's `itemId`; Triggers open it by this id. */
+  id: string;
   src: string;
   thumb: string;
   alt: string;
@@ -149,14 +145,16 @@ const controlSegmentDividerClass =
  * opacity/pointer-events) keeps hidden controls out of the tab order; its 0s
  * flip is delayed to the end of the fade-out, instant on fade-in. Pull-to-
  * dismiss (and the dismiss animation) hides all gesture chrome; `starting:`
- * fades it in on open.
+ * fades it in on open. A committed dismiss cuts the fade short: a flick can
+ * release mid-fade, and the close view transition would freeze the
+ * half-faded chrome into its snapshot.
  */
 const chromeGestureHideClass = cn(
   'visible opacity-100 [transition:opacity_200ms,visibility_0s_linear_0s] starting:opacity-0',
   'group-data-pulling/lb:invisible group-data-pulling/lb:opacity-0',
   'group-data-pulling/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]',
   'group-data-pull-dismissing/lb:invisible group-data-pull-dismissing/lb:opacity-0',
-  'group-data-pull-dismissing/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]',
+  'group-data-pull-dismissing/lb:transition-none',
 );
 
 /* ── Styled primitives (design-system re-exports) ───────────────────────── */
@@ -263,10 +261,7 @@ function Slides({ className, ...props }: React.ComponentProps<typeof RamkaLightb
   return (
     <RamkaLightbox.Slides
       data-slot="lightbox-slides"
-      className={cn(
-        'flex-1 gap-5 md:gap-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-        className,
-      )}
+      className={cn('flex-1 gap-5 md:gap-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}
       {...props}
     />
   );
@@ -387,10 +382,7 @@ function ThumbnailStrip({ className, ...props }: React.ComponentProps<typeof Ram
   );
 }
 
-function ThumbnailStripTrack({
-  className,
-  ...props
-}: React.ComponentProps<typeof RamkaLightbox.ThumbnailStripTrack>) {
+function ThumbnailStripTrack({ className, ...props }: React.ComponentProps<typeof RamkaLightbox.ThumbnailStripTrack>) {
   return (
     <RamkaLightbox.ThumbnailStripTrack
       data-slot="lightbox-thumbnail-strip-track"
@@ -486,6 +478,25 @@ const snugItemClass = cn(
   'md:group-data-pull-dismissing/lb:transition-none',
 );
 
+/*
+ * Thumbnail strip docked inside Slides. Wheel scroll chains through the
+ * containing block, so an overlay beside the scroller never scrolls it; a
+ * sticky child does, and stays pinned to the scrollport. `order-first` and
+ * the negative end margin give it zero net inline size, so the slides' snap
+ * positions and geometry are unchanged (the margin also cancels the track gap
+ * after it — 0 in bleed on md+, `--lb-snug-gap` in snug). Hidden with the
+ * bottom placard while pulling or zoomed; while zoomed it also drops below
+ * the zoomed card so the media paints over the fade.
+ */
+const stripDockClass = cn(
+  'pointer-events-none sticky inset-x-0 z-[2] order-first flex-none self-end max-md:hidden',
+  'w-[100cqw] me-[calc(-100cqw_-_var(--lb-snug-gap,0px))]',
+  'px-3 pb-[calc(1rem_+_env(safe-area-inset-bottom,0px))]',
+  chromeGestureHideClass,
+  'group-data-zoomed/lb:z-0 group-data-zoomed/lb:invisible group-data-zoomed/lb:opacity-0',
+  'group-data-zoomed/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]',
+);
+
 /* ── Composed Gallery (product chrome) ──────────────────────────────────── */
 
 function GalleryThumbnailStrip({ items }: { items: LightboxItem[] }) {
@@ -496,7 +507,7 @@ function GalleryThumbnailStrip({ items }: { items: LightboxItem[] }) {
     <ThumbnailStrip className="max-md:hidden">
       <ThumbnailStripTrack aria-label="Photo thumbnails">
         {items.map((item, i) => (
-          <Thumbnail key={item.id ?? i} index={i}>
+          <Thumbnail key={item.id} index={i}>
             <img src={item.thumb} alt={item.alt} draggable={false} />
           </Thumbnail>
         ))}
@@ -507,6 +518,46 @@ function GalleryThumbnailStrip({ items }: { items: LightboxItem[] }) {
         className="pointer-events-none absolute top-1/2 left-1/2 size-[calc(var(--lb-thumb-size)_+_10px)] -translate-x-1/2 -translate-y-1/2 rounded-[calc(0.5rem_+_3px)] border-2 border-black dark:border-white"
       />
     </ThumbnailStrip>
+  );
+}
+
+/*
+ * The strip docks inside Slides so wheel and trackpad swipes over it scroll
+ * the slides. WebKit ignores `position: sticky` in right-to-left scrollers,
+ * so RTL keeps the strip in the bottom band instead. `dir` is read in these
+ * leaves, not in Gallery: the Lightbox context changes on every slide change,
+ * and reading it there would re-render every slide and thumbnail.
+ */
+function useStripDocked(): boolean {
+  return useLightboxContext().dir !== 'rtl';
+}
+
+function StripDock({ children }: { children: React.ReactNode }) {
+  return useStripDocked() ? <div className={stripDockClass}>{children}</div> : null;
+}
+
+function BottomBand({ solo, strip, children }: { solo: boolean; strip: React.ReactNode; children: React.ReactNode }) {
+  const docked = useStripDocked() && !solo;
+  return (
+    <div
+      className={cn(
+        // Click-through the inset band; caption opts back in for text selection.
+        'pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex flex-col items-center gap-3',
+        'px-3 pb-[calc(1rem_+_env(safe-area-inset-bottom,0px))]',
+        // md+: reserve the docked strip's row (5.125rem) and the gap above it.
+        docked && 'md:pb-[calc(6.875rem_+_env(safe-area-inset-bottom,0px))]',
+        chromeGestureHideClass,
+        // Zoom hides the bottom placard (the zoomed media pans under it).
+        'group-data-zoomed/lb:invisible group-data-zoomed/lb:opacity-0',
+        'group-data-zoomed/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]',
+        // Solo (no strip): center the placard in the bottom inset band
+        // instead of pinning it to the viewport edge.
+        solo && 'min-h-(--lb-inset-bottom) justify-center pb-[env(safe-area-inset-bottom,0px)]',
+      )}
+    >
+      {children}
+      {docked ? null : strip}
+    </div>
   );
 }
 
@@ -571,6 +622,37 @@ function Gallery({
           solo && 'md:[--lb-inset-bottom:calc(4.5rem_+_env(safe-area-inset-bottom,0px))]',
         )}
       >
+        {/* Before Slides so Tab reaches the controls before the docked strip.
+            z-[3] keeps them above the strip and the zoomed snug card. */}
+        <div
+          className={cn(
+            'absolute top-[calc(0.75rem_+_env(safe-area-inset-top,0px))] end-3 z-[3] flex gap-2',
+            chromeGestureHideClass,
+            // On mobile, zoom also hides the top controls — the media fills the screen.
+            'max-md:group-data-zoomed/lb:invisible max-md:group-data-zoomed/lb:opacity-0',
+            'max-md:group-data-zoomed/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]',
+          )}
+        >
+          {/* Layout toggle. User copy: "theater" = bleed (one wide slide),
+              "peek" = snug (card with neighbours peeking). The icon is a
+              miniature of the CURRENT layout; the label names the TARGET. */}
+          <button
+            type="button"
+            className={cn(controlClass, 'max-md:hidden [&_svg]:size-4.5')}
+            aria-pressed={snug}
+            aria-label={snug ? 'Switch to theater layout' : 'Switch to peek layout'}
+            onClick={toggleSlidesLayout}
+          >
+            {snug ? <GalleryHorizontalIcon strokeWidth={2.25} /> : <RectangleHorizontalIcon strokeWidth={2.25} />}
+          </button>
+          {/* Zoom −/+ share one capsule with a hairline divider. */}
+          <div className={cn(controlGroupClass, 'max-md:hidden')}>
+            <ZoomOut className={controlSegmentClass} />
+            <ZoomIn className={cn(controlSegmentClass, controlSegmentDividerClass)} />
+          </div>
+          <Close />
+        </div>
+
         <Slides
           key={slidesLayout}
           aria-label="Full-size images"
@@ -592,12 +674,13 @@ function Gallery({
             const ratio = itemAspectRatio(item);
             return (
               <Slide
-                key={item.id ?? i}
+                key={item.id}
                 className={snug ? snugSlideClass : undefined}
                 style={snug ? ({ '--lb-snug-ratio': ratio } as React.CSSProperties) : undefined}
               >
                 <Item
                   index={i}
+                  itemId={item.id}
                   caption={item.caption ?? item.alt}
                   className={snug ? snugItemClass : undefined}
                   aria-roledescription="slide"
@@ -621,55 +704,14 @@ function Gallery({
               </Slide>
             );
           })}
+          {solo ? null : (
+            <StripDock>
+              <GalleryThumbnailStrip items={items} />
+            </StripDock>
+          )}
         </Slides>
 
-        <div
-          className={cn(
-            'absolute top-[calc(0.75rem_+_env(safe-area-inset-top,0px))] end-3 z-[1] flex gap-2',
-            chromeGestureHideClass,
-            // On mobile, zoom also hides the top controls — the media fills the screen.
-            'max-md:group-data-zoomed/lb:invisible max-md:group-data-zoomed/lb:opacity-0',
-            'max-md:group-data-zoomed/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]',
-          )}
-        >
-          {/* Layout toggle. User copy: "theater" = bleed (one wide slide),
-              "peek" = snug (card with neighbours peeking). The icon is a
-              miniature of the CURRENT layout; the label names the TARGET. */}
-          <button
-            type="button"
-            className={cn(controlClass, 'max-md:hidden [&_svg]:size-4.5')}
-            aria-pressed={snug}
-            aria-label={snug ? 'Switch to theater layout' : 'Switch to peek layout'}
-            onClick={toggleSlidesLayout}
-          >
-            {snug ? (
-              <GalleryHorizontalIcon strokeWidth={2.25} />
-            ) : (
-              <RectangleHorizontalIcon strokeWidth={2.25} />
-            )}
-          </button>
-          {/* Zoom −/+ share one capsule with a hairline divider. */}
-          <div className={cn(controlGroupClass, 'max-md:hidden')}>
-            <ZoomOut className={controlSegmentClass} />
-            <ZoomIn className={cn(controlSegmentClass, controlSegmentDividerClass)} />
-          </div>
-          <Close />
-        </div>
-
-        <div
-          className={cn(
-            // Click-through the inset band; caption opts back in for text selection.
-            'pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex flex-col items-center gap-3',
-            'px-3 pb-[calc(1rem_+_env(safe-area-inset-bottom,0px))]',
-            chromeGestureHideClass,
-            // Zoom hides the bottom placard (the zoomed media pans under it).
-            'group-data-zoomed/lb:invisible group-data-zoomed/lb:opacity-0',
-            'group-data-zoomed/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]',
-            // Solo (no strip): center the placard in the bottom inset band
-            // instead of pinning it to the viewport edge.
-            solo && 'min-h-(--lb-inset-bottom) justify-center pb-[env(safe-area-inset-bottom,0px)]',
-          )}
-        >
+        <BottomBand solo={solo} strip={<GalleryThumbnailStrip items={items} />}>
           {/*
             Caption under the media, placard-style. The counter is visible on
             mobile where there's no strip to show position; on md+ the strip
@@ -681,8 +723,7 @@ function Gallery({
             {/* "1 of 1" is noise — skip the counter for single-item galleries. */}
             {solo ? null : <Counter>{({ current, total }) => `${current} of ${total}`}</Counter>}
           </div>
-          <GalleryThumbnailStrip items={items} />
-        </div>
+        </BottomBand>
       </Content>
     </Portal>
   );

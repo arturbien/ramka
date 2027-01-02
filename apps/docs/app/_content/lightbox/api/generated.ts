@@ -11,12 +11,17 @@ export const generatedProps: Record<string, PropRow[]> = {
     {
       name: "children",
       type: "ReactNode",
-      description: "Lightbox parts and page content (triggers typically live as children of Root).",
+      description: "Lightbox parts and page content (triggers typically live as children of Root). A viewer serving many galleries reads the open's payload with `useLightboxPayload()`.",
     },
     {
       name: "handle",
-      type: "LightboxHandle",
+      type: "LightboxHandle<Payload>",
       description: "Imperative handle from `Lightbox.createHandle()`. Pass the same handle to detached `Lightbox.Trigger`s outside this Root.",
+    },
+    {
+      name: "defaultPayload",
+      type: "Payload",
+      description: "Payload for a Root that starts open (`defaultOpen` / controlled `open`) — a deep link rendered from the URL. Later opens set the payload from the opening Trigger or `handle.open(itemId, { payload })`. Pair with `defaultValue` (or `value`) for the item, e.g. `params.photo`.",
     },
     {
       name: "defaultOpen",
@@ -41,24 +46,24 @@ export const generatedProps: Record<string, PropRow[]> = {
     },
     {
       name: "defaultValue",
-      type: "number",
-      default: "0",
-      description: "Uncontrolled initial active index.",
+      type: "string",
+      default: "the first item",
+      description: "Uncontrolled initial active item: its `itemId`.",
     },
     {
       name: "value",
-      type: "number",
-      description: "Controlled active index.",
+      type: "string",
+      description: "Controlled active item: its `itemId`.",
     },
     {
       name: "onValueChange",
-      type: "(value: number, metadata: { source: NavigationSource }) => void",
-      description: "Callback when active index changes.",
+      type: "(value: string, details: { index: number; source: NavigationSource }) => void",
+      description: "Called when the active item changes, with its `itemId` — the stable key to write to a URL. `details.index` is its position in the viewer.",
     },
     {
-      name: "count",
-      type: "number",
-      description: "Total number of items, used until the mounted `Lightbox.Item`s have registered themselves. Registration happens in effects, which never run during server rendering — so a page that server-renders an open lightbox paints `Lightbox.Counter` as \"n / 0\" (and boundary-disables `Lightbox.Next` / `Lightbox.Previous` when `loop` is off) until hydration. Pass the item total to make that first paint correct. Once any item mounts the live registry takes over and this prop is ignored, so it can't drift from the real count.",
+      name: "itemIds",
+      type: "readonly string[]",
+      description: "The gallery's `itemId`s in viewer order, for a page that server-renders an open lightbox (a deep link). Items register in effects, which never run during server rendering, so without this the first paint can't know where `value` sits: `Lightbox.Counter`, `Lightbox.Caption`, the Previous/Next boundaries and the slide position stay wrong until hydration. Once items mount the live registry takes over, so it can't drift.\n\nRequired with `Lightbox.VirtualSlides`, which only mounts a window of items: the list then stands in for every item that isn't mounted, and its length is the item count.",
     },
     {
       name: "loop",
@@ -73,6 +78,12 @@ export const generatedProps: Record<string, PropRow[]> = {
       description: "Reading direction. `'rtl'` mirrors slide navigation, thumbnail-strip travel, and the horizontal arrow keys (so `ArrowLeft` advances).\n\nSetting this is enough on its own: the direction is written to the `Lightbox.Portal` host as a `dir` attribute, so CSS follows it across the portal boundary even though the host mounts on `document.body`. That also makes it the way to run one RTL lightbox inside an otherwise-LTR page.\n\nPass it whenever the surrounding UI is RTL, including in an app that is already RTL end to end (`dir=\"rtl\"` on `<html>`) — behavior falls back to `'ltr'` without it, and navigation would run against the layout. Omitting it writes no attribute at all, so such an app still *lays out* RTL by inheritance; in development that disagreement logs a warning.",
     },
     {
+      name: "orientation",
+      type: "LightboxOrientation",
+      default: "'horizontal'",
+      description: "The axis `Lightbox.Slides` scrolls along. `'vertical'` stacks slides top to bottom (a Reels / Shorts style feed): swipes and the wheel move between slides, and the thumbnail strip follows the vertical scroll. The arrow keys navigate on either track: Up / Down and PageUp / PageDown in index order, Left / Right mirrored under `dir=\"rtl\"` on a horizontal track only, since reading direction doesn't mirror a vertical one.\n\n`Lightbox.Content`'s default `pullToClose` follows it: a vertical feed closes with a sideways pull from any slide. A pull you add along the track (`'vertical'` or `'both'` here) only starts past the first or last slide, so a swipe is never mistaken for a pull.",
+    },
+    {
       name: "viewTransition",
       type: "boolean | LightboxViewTransitionPreset",
       default: "true",
@@ -80,15 +91,15 @@ export const generatedProps: Record<string, PropRow[]> = {
     },
     {
       name: "scrollTriggerIntoView",
-      type: "ScrollTriggerIntoView",
+      type: "ScrollTriggerIntoView<Payload>",
       default: "null",
-      description: "Scroll the active trigger element into the viewport so close animations land on-screen instead of animating off-viewport.\n\nAccepts a single option or an array of options, so you can combine the moments below. Per option:\n\n- `behavior` — `\"smooth\"` (default) or `\"instant\"`\n- `block` / `inline` — `scrollIntoView` alignment (`\"nearest\"` default). Use `inline: \"center\"` for horizontal snap strips with variable-width tiles.\n\n- `null` (default) — no automatic scrolling\n- `{ type: \"onChange\" }` — scroll to the trigger the close morph will land on whenever the active index changes while the lightbox is open (preemptive; respects `morphTo`, so `closest` scrolls the nearest registered trigger when the active index has none)\n- `{ type: \"onOpenComplete\" }` — scroll to that same trigger once the open transition finishes. The viewer covers the page and scroll is locked, so this reposition is invisible — it only pays off by ensuring the close morph lands on-screen without a jump when the trigger was partially off-screen at open time. `\"instant\"` recommended.\n- `{ type: \"onClose\" }` — scroll to that trigger just before the close morph runs (visible reposition at close start)",
+      description: "Scroll the active trigger element into the viewport so close animations land on-screen instead of animating off-viewport.\n\nAccepts a single option or an array of options, so you can combine the moments below. Per option:\n\n- `behavior` — `\"smooth\"` (default) or `\"instant\"`\n- `block` / `inline` — `scrollIntoView` alignment (`\"nearest\"` default). Use `inline: \"center\"` for horizontal snap strips with variable-width tiles.\n\n- `null` (default) — no automatic scrolling\n- `{ type: \"onChange\" }` — scroll to the trigger the close morph will land on whenever the active item changes while the lightbox is open (preemptive; respects `morphTo`, so `closest` scrolls the nearest trigger when the active item has none)\n- `{ type: \"onOpenComplete\" }` — scroll to that same trigger once the open transition finishes. The viewer covers the page and scroll is locked, so this reposition is invisible — it only pays off by ensuring the close morph lands on-screen without a jump when the trigger was partially off-screen at open time. `\"instant\"` recommended.\n- `{ type: \"onClose\" }` — scroll to that trigger just before the close morph runs (visible reposition at close start)\n\nFor triggers in a virtualized list, add `reveal` to bring an unmounted row back. At that option's moment, Root calls it instead of `scrollIntoView` when the trigger isn't mounted. On `onClose` it gives the morph somewhere to land: return a Promise to make the close wait for it, or `false` to skip the wait.",
     },
     {
       name: "morphTo",
       type: "'active' | 'origin' | 'closest'",
       default: "'active'",
-      description: "Controls which trigger receives the View Transition morph on close.\n\n- `'active'` (default) — morph to the trigger matching the current active index. No morph if no trigger exists for that index.\n- `'origin'` — always morph back to the trigger that originally opened the lightbox, regardless of which item is active.\n- `'closest'` — morph to the trigger at the active index if it exists, otherwise fall back to the nearest registered trigger.",
+      description: "Controls which trigger receives the View Transition morph on close.\n\n- `'active'` (default) — morph to the active item's trigger. No morph if it has none.\n- `'origin'` — always morph back to the trigger that originally opened the lightbox, regardless of which item is active.\n- `'closest'` — morph to the active item's trigger if it has one, otherwise to the trigger of the nearest item that does (a \"+N\" tile for the photos behind it).",
     },
     {
       name: "awaitImageDecode",
@@ -106,22 +117,33 @@ export const generatedProps: Record<string, PropRow[]> = {
       type: "LightboxBeforeClose",
       description: "Called synchronously just before close commits — and, when View Transitions are on, **before** the old snapshot is captured. Use this to freeze custom media (`video.pause()`, stop a rAF loop, …) so the close morph isn’t a mid-frame.\n\nUnlike `onBeforeOpen`, this cannot delay close (return values are ignored). Skipped when unset.",
     },
+    {
+      name: "finalFocus",
+      type: "LightboxFinalFocus",
+      default: "true",
+      description: "Where focus goes once the lightbox has closed, like Base UI's Dialog `finalFocus`. By default it returns to the trigger the close landed on (or the one that opened the lightbox).\n\n- `true` (default) — the default target.\n- `false` — don't move focus. Content is gone or hidden, so focus usually ends up on `<body>`.\n- `RefObject` — focus the ref's element, or the default target when it is empty.\n- `function` — called with `{ trigger }`, the default target (or `null` when no trigger is mounted). Return an element to focus it, `true` or `null` for the default target, or `false` / `undefined` to not move focus.\n\nAn element no longer in the document falls back to the default target. Unlike Base UI, the function gets the default target rather than how the close happened, and the element itself is focused, not its first tabbable descendant — return something focusable. The keyboard-or-pointer focus-ring hint applies to whichever element receives focus.",
+    },
   ],
   "api-trigger": [
     {
-      name: "index",
-      type: "number",
+      name: "itemId",
+      type: "string",
       required: true,
-      description: "Item index this trigger opens. Required.",
+      description: "The item this trigger opens: the `itemId` of a `Lightbox.Item`. Only triggers whose `itemId` is in the open gallery take part in the morph, placeholders and `morphTo`, so one Root can serve many galleries.",
     },
     {
-      name: "id",
-      type: "string",
-      description: "Stable id for this trigger. Required for `handle.open(index, { triggerId })` association and for detached Triggers. Also applied as the DOM `id`.",
+      name: "overflowItemIds",
+      type: "readonly string[]",
+      description: "Items this trigger stands in for without opening them, for grids whose visible tiles aren't simply the first photos (a curated \"Show all photos\" tile). While one of them is active the close morph lands on this trigger, crossfading since the tile shows a different photo; an item's own trigger always wins. A \"+N\" tile after the first photos doesn't need this: `morphTo=\"closest\"` already lands on it.",
+    },
+    {
+      name: "payload",
+      type: "Payload",
+      description: "Data for the gallery this trigger opens, read in the viewer with `useLightboxPayload()`. Pass whatever the viewer needs — the full image list, or just an id to look it up by. Required when the handle declares a payload type (`createHandle<Payload>()`), so a trigger can't silently reopen the previous gallery.",
     },
     {
       name: "handle",
-      type: "LightboxHandle",
+      type: "LightboxHandle<Payload>",
       description: "Handle from `Lightbox.createHandle()`. Pass the same handle as Root to use this Trigger outside the Root tree (Base UI Dialog-style detached triggers).",
     },
     {
@@ -167,9 +189,9 @@ export const generatedProps: Record<string, PropRow[]> = {
     },
     {
       name: "pullToClose",
-      type: "boolean",
+      type: "LightboxPullToClose",
       default: "true",
-      description: "Enable pull-to-close on touch and trackpad wheel. Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.",
+      description: "Enable pull-to-close on touch and trackpad wheel, along the given axes. `true` pulls across the slides track: `'vertical'` in a horizontal gallery, `'horizontal'` in a vertical feed, so it works from any slide. An axis name pins that axis whatever the orientation; either way the pull closes in both directions. Starts from anywhere in Stage (or Content when Stage is omitted), except interactive controls. Along a `Lightbox.Slides` track a pull only starts as an overscroll past the first or last slide (never on `loop`; on a trackpad, only from a new swipe started at the edge), so swiping between slides never closes; across the track it starts anywhere. Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and `--lightbox-pull-progress` while active. The engine loads when Content first mounts with this on — pass `false` to skip that download.",
     },
     {
       name: "closeOnEmptyClick",
@@ -209,7 +231,13 @@ export const generatedProps: Record<string, PropRow[]> = {
       name: "index",
       type: "number",
       required: true,
-      description: "The index of this item in the collection.",
+      description: "This item's position in the viewer.",
+    },
+    {
+      name: "itemId",
+      type: "string",
+      required: true,
+      description: "Stable key for this item: what Triggers open, `value` names and `onValueChange` reports. Must be unique within the gallery — the image's id or URL works.",
     },
     {
       name: "caption",
@@ -256,6 +284,31 @@ export const generatedProps: Record<string, PropRow[]> = {
       type: "boolean",
       default: "false",
       description: "First-paint slide positioning for pages that SERVER-RENDER an open lightbox (deep links rendering `Portal container={null}`). A scroll offset cannot be serialized into HTML, so such pages otherwise paint slide 0 (or a blank past the `preload` window) until hydration. While this is on, the server HTML carries a transform that translates every slide by `activeIndex × (100% + gap)` so the active slide occupies the scrollport at scroll offset 0; the post-hydration commit swaps the real scroll offset in and drops the transform together — no flash, every browser.\n\nONLY for scrollport-wide slides (`flex: 0 0 100%` tracks): the percentage resolves against each slide's own width, so content-sized (snug) slides would shift by unequal distances. If the track has a `gap`, mirror it into `--lightbox-ssr-slide-gap` (see `LightboxSlidesCssVars`). Without the opt-in, the library still marks the active item so engines with `scroll-initial-target` position any layout natively; other engines keep the hydration jump. Client-side opens are unaffected either way — the stand-in only ever renders for server paint + hydration.\n\nDegradation: the transform rule ships as a React 19 hoistable `<style>` tag. On React 18, or under a strict CSP without the nonce wired (see `Lightbox.CSPProvider`), the tag is unavailable and the server paint shows slide 0 with the scroller frozen until the hydration jump — the pre-existing baseline, never anything worse.",
+    },
+    {
+      name: "render",
+      type: "ReactElement | ComponentRenderFn",
+      description: "Replaces the part's default element with another tag or component. Accepts an element to clone, or a function that returns one.",
+    },
+  ],
+  "api-virtual-slides": [
+    {
+      name: "preload",
+      type: "number",
+      default: "1",
+      description: "How many slides on each side of the active one keep their `Lightbox.Item` content mounted. Unlike `Lightbox.Slides`, slide boxes outside this window plus `overscan` aren't mounted at all.",
+    },
+    {
+      name: "overscan",
+      type: "number",
+      default: "2",
+      description: "Slide boxes kept mounted beyond the `preload` window on each side of the active slide.",
+    },
+    {
+      name: "children",
+      type: "(index: number, itemId: string) => ReactNode",
+      required: true,
+      description: "Renders the slide at a collection index: a `Lightbox.Slide` with a `Lightbox.Item` carrying the same `index` and `itemId` inside. Only called for the mounted window.",
     },
     {
       name: "render",
@@ -330,14 +383,9 @@ export const generatedProps: Record<string, PropRow[]> = {
       description: "When true (default), discrete navigation (thumbnail pointer, keyboard, Previous/Next) WAAPI-scrubs the track to the target index. When false, the strip follows the Slides jump via the scroll link.",
     },
     {
-      name: "selectViewTransition",
-      type: "boolean",
-      description: "When true (default), pointer thumbnail selection runs an element-scoped View Transition on Slides around the active-index commit (stage crossfade). Falls back to a plain commit when unsupported or `prefers-reduced-motion`. Tune with `--lightbox-select-vt-duration` / `--lightbox-select-vt-easing` on Slides. Keyboard and Previous / Next navigation always keep an instant stage commit (the strip still scrubs when `scrubOnSelect` is on).",
-    },
-    {
       name: "wrapSelectCommit",
       type: "(commit: () => void, slides: HTMLElement | null, index: number) => void",
-      description: "Optional wrapper around the active-index commit so consumers can arm custom WAAPI (e.g. an indicator scrub) *before* `commit` jumps Slides. `commit` already includes the baked Slides view transition when `selectViewTransition` is on. Track scrub still runs outside this callback. Defaults to invoking `commit` immediately.",
+      description: "Optional wrapper around the active-index commit so consumers can arm custom WAAPI (e.g. an indicator scrub) *before* `commit` jumps Slides. Track scrub still runs outside this callback. Defaults to invoking `commit` immediately.",
     },
     {
       name: "render",
@@ -438,6 +486,13 @@ export const generatedProps: Record<string, PropRow[]> = {
     },
   ],
   "api-view-transition-document": [],
+  "api-use-payload": [
+    {
+      name: "(return)",
+      type: "Payload",
+      description: "Payload of the current open (the opening Trigger's `payload`, or `handle.open({ payload })`), for viewer parts rendered as plain Root children. Re-renders its caller only when the payload changes — call it in the viewer, not in every feed row.",
+    },
+  ],
   "api-use-trigger-context": [
     {
       name: "(return)",
@@ -469,8 +524,8 @@ export const generatedProps: Record<string, PropRow[]> = {
   "api-create-handle": [
     {
       name: "open",
-      type: "(index?: number, options?: LightboxHandleOpenOptions) => void",
-      description: "Open the lightbox. Optional `index` sets the active item. Pass `options.triggerId` to associate the open with a registered Trigger so view-transition morph / placeholders can use that element.\n\nCall only from an event handler or effect — not during render.",
+      type: "(itemId?: string, options?: LightboxHandleOpenOptions<Payload>) => void",
+      description: "Open the lightbox at the `Lightbox.Item` with this `itemId` (or at the current item when omitted). The item's position is resolved once the payload's items mount, and the open morphs from that item's mounted Trigger, if any.\n\nCall only from an event handler or effect — not during render.",
     },
     {
       name: "close",
@@ -479,8 +534,8 @@ export const generatedProps: Record<string, PropRow[]> = {
     },
     {
       name: "goTo",
-      type: "(index: number) => void",
-      description: "Navigate to an index (source: `imperative`). Does not open.",
+      type: "(itemId: string) => void",
+      description: "Navigate to the mounted `Lightbox.Item` with this `itemId` (source: `imperative`). Does not open.",
     },
     {
       name: "isOpen",
@@ -541,7 +596,7 @@ export const generatedAttributes: Record<string, AttrRow[]> = {
     },
     {
       name: "data-popup-open",
-      description: "Present when the corresponding lightbox is open.",
+      description: "Present while the lightbox is open and this trigger opened it (by click, or as the trigger `handle.open(itemId)` morphed from). Other triggers of the gallery don't get it; use `data-active` for the one showing the current item.",
     },
     {
       name: "data-active",
@@ -594,6 +649,10 @@ export const generatedAttributes: Record<string, AttrRow[]> = {
     {
       name: "data-zoomed",
       description: "Present when content zoom is greater than 1× (held through zoom-out animation).",
+    },
+    {
+      name: "data-orientation",
+      description: "`horizontal` or `vertical`, from Root `orientation`. For styling chrome (Prev/Next, counters) along the track.",
     },
   ],
   "api-stage": [
@@ -685,11 +744,29 @@ export const generatedAttributes: Record<string, AttrRow[]> = {
     },
     {
       name: "data-orientation",
-      description: "Always `horizontal`.",
+      description: "`horizontal` or `vertical`, from Root `orientation`.",
     },
     {
       name: "data-ssr-shift",
-      description: "Present while the `ssrSlideShift` transform stand-in is applied: from the server render of an open lightbox until the mount layout effect swaps the real scroll offset in (same commit — the swap never paints). While set, every slide is translated so the active one occupies the scrollport at scroll offset 0, and the scrollport's `overflow-x` is frozen so a pre-hydration swipe can't reveal the empty positions the translated slides vacated.",
+      description: "Present while the `ssrSlideShift` transform stand-in is applied: from the server render of an open lightbox until the mount layout effect swaps the real scroll offset in (same commit — the swap never paints). While set, every slide is translated so the active one occupies the scrollport at scroll offset 0, and the scrollport's overflow is frozen so a pre-hydration swipe can't reveal the empty positions the translated slides vacated.",
+    },
+  ],
+  "api-virtual-slides": [
+    {
+      name: "data-ramka-slides",
+      description: "Always present on the slides scrollport.",
+    },
+    {
+      name: "data-active-index",
+      description: "Current active index.",
+    },
+    {
+      name: "data-direction",
+      description: "`forward` or `backward`.",
+    },
+    {
+      name: "data-orientation",
+      description: "`horizontal` or `vertical`, from Root `orientation`.",
     },
   ],
   "api-slide": [
@@ -830,6 +907,7 @@ export const generatedAttributes: Record<string, AttrRow[]> = {
       description: "Present during a morph ONLY when the page declares foreign `view-transition-name`s that must be neutralized so they don't ride over the morph. Kept off otherwise: the rule's universal selector makes the attribute flip a full-document style invalidation, which on large DOMs is the dominant cost of starting (and finishing) a morph.",
     },
   ],
+  "api-use-payload": [],
   "api-use-trigger-context": [],
   "api-use-item-context": [],
   "api-use-media-context": [],
@@ -879,6 +957,7 @@ export const generatedCssVariables: Record<string, CssVarRow[]> = {
   "api-item": [],
   "api-media": [],
   "api-slides": [],
+  "api-virtual-slides": [],
   "api-slide": [],
   "api-previous": [],
   "api-next": [],
@@ -891,14 +970,6 @@ export const generatedCssVariables: Record<string, CssVarRow[]> = {
       name: "--lightbox-thumbnail-strip-travel",
       description: "End `translateX` travel for the scroll link (negative px length to center the last thumb — `(count - 1) * step` when thumbs are uniform). Set on the ThumbnailStripTrack.",
     },
-    {
-      name: "--lightbox-select-vt-duration",
-      description: "Duration of the element-scoped Slides view transition on pointer thumb select (`selectViewTransition`). Set on Slides (or a parent) and use from `::view-transition-group(root)` — library starts the transition; CSS owns the look. Default fallback in demos: `0.4s`.",
-    },
-    {
-      name: "--lightbox-select-vt-easing",
-      description: "Easing of the element-scoped Slides view transition on pointer thumb select. Pair with `--lightbox-select-vt-duration`. Default fallback in demos: `cubic-bezier(0.22, 1, 0.36, 1)`.",
-    },
   ],
   "api-thumbnail-strip-track": [],
   "api-zoom": [],
@@ -906,22 +977,6 @@ export const generatedCssVariables: Record<string, CssVarRow[]> = {
   "api-zoom-out": [],
   "api-csp-provider": [],
   "api-view-transition-document": [
-    {
-      name: "--lightbox-morph-radius-trigger",
-      description: "Trigger-side border-radius for the morph group clip (interpolatable px). Written by the library onto `documentElement` during a morph — do not set it yourself.",
-    },
-    {
-      name: "--lightbox-morph-radius-item",
-      description: "Item-side border-radius for the morph group clip. Written by the library onto `documentElement` during a morph — do not set it yourself.",
-    },
-    {
-      name: "--lightbox-morph-border-radius-from",
-      description: "Start border-radius for the morph group clip (interpolatable px). Derived from the trigger/item radius pair by the library's own view-transition rules, keyed on the morph direction.",
-    },
-    {
-      name: "--lightbox-morph-border-radius-to",
-      description: "End border-radius for the morph group clip. Derived from the trigger/item radius pair like `--lightbox-morph-border-radius-from`.",
-    },
     {
       name: "--lightbox-morph-old-opacity",
       description: "Opacity of the old morph snapshot on the hard-cut path (no document crossfade).",
@@ -947,6 +1002,7 @@ export const generatedCssVariables: Record<string, CssVarRow[]> = {
       description: "Easing for the root snapshot cross-fade (`::view-transition-old/new(root)`). Written by the library from the `viewTransition` preset, like `--lightbox-vt-duration` (during a morph on `documentElement`, always on the Portal host). A good default for skin backdrop/content fades.",
     },
   ],
+  "api-use-payload": [],
   "api-use-trigger-context": [],
   "api-use-item-context": [],
   "api-use-media-context": [],

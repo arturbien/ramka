@@ -4,7 +4,9 @@ Pull-to-dismiss, zoom/pan, and keyboard ownership. Part of [Lightbox](docs/light
 
 ## Content pullToClose
 
-Content enables pull-to-dismiss by default (`pullToClose`). Drag down (touch) or wheel-dismiss (trackpad) scales the surface and sets `data-pulling` / `data-pull-dismissing` plus `--lightbox-pull-progress` (0→1).
+Content enables pull-to-close by default (`pullToClose`). A drag (touch) or two-finger swipe (trackpad) across the slides — vertical in a horizontal gallery — scales the surface and sets `data-pulling` / `data-pull-dismissing` plus `--lightbox-pull-progress` (0→1).
+
+Pick the axes with `pullToClose`: `true` (the default: across the slides track, so vertical in a horizontal gallery and sideways in a vertical feed), `"vertical"` or `"horizontal"` to pin one axis, `"both"` (whichever axis the drag commits to), or `false`. Every axis closes in both directions. Across the Slides track a pull starts from any slide. Along the track it starts only as an overscroll past the first or last slide, never on `loop`, so swiping between slides never closes the viewer. On a trackpad that takes a new swipe started at the edge: one that scrolled the gallery there keeps scrolling.
 
 - Hit target is Stage-wide (or Content when Stage is omitted) — letterbox and empty Stage area can start a pull, matching trackpad wheel. Interactive controls (buttons, links, inputs, `[data-ramka-no-pull]`) keep their press. Side panels outside Stage do not start a pull.
 - Disabled while zoomed above 1×, and while Slides is scrolling until `scrollend` (so a gallery swipe that turns vertical cannot pull mid-gesture).
@@ -121,6 +123,13 @@ When a pull is released short of the threshold, the surface springs back and the
     visibility 0s linear 200ms;
 }
 
+/* A flick can release before the fade above finishes, and the close View
+   Transition would freeze the half-faded chrome into its snapshot. Finish
+   the fade instantly once the dismiss commits. */
+.lightbox-demo-content[data-pull-dismissing] .lightbox-demo-chrome-hide {
+  transition: none;
+}
+
 .lightbox-demo-content[data-zoomed] .lightbox-demo-chrome-bottom.lightbox-demo-chrome-hide {
   opacity: 0;
   visibility: hidden;
@@ -202,7 +211,7 @@ import * as Lightbox from '@ramka/react/lightbox';
       </div>
       <Lightbox.Slides>
         <Lightbox.Slide>
-          <Lightbox.Item index={0}>
+          <Lightbox.Item index={0} itemId={src}>
             <Lightbox.Zoom>
               <Lightbox.Media>
                 <img src={src} alt={alt} />
@@ -215,6 +224,12 @@ import * as Lightbox from '@ramka/react/lightbox';
   </Lightbox.Portal>
 </Lightbox.Root>
 ```
+
+## Root orientation
+
+`orientation="vertical"` on Root turns Slides into a column you swipe up and down, for Reels-style feeds. Slides, VirtualSlides, the thumbnail strip's scroll link, and the server-rendered first paint all follow it, and reading direction no longer applies to the track. Size each slide along the column (for example `flex: 0 0 100%` with `height: 100%`). Content publishes `data-orientation` so chrome can sit along the track.
+
+The default `pullToClose` follows the track, so a vertical feed closes with a sideways pull from any slide. Pass `"both"` to also close with a vertical pull past the first or last slide, as the [Endless reels example](examples/lightbox/endless-reels.md) does.
 
 ## Zoom
 
@@ -237,7 +252,7 @@ import * as Lightbox from '@ramka/react/lightbox';
 
       <Lightbox.Slides>
         <Lightbox.Slide>
-          <Lightbox.Item index={0}>
+          <Lightbox.Item index={0} itemId="photo">
             <Lightbox.Zoom>
               <Lightbox.Media>
                 <img src={src} alt={alt} />
@@ -257,11 +272,12 @@ import * as Lightbox from '@ramka/react/lightbox';
 
 - Esc — close
 - — pan when zoomed, otherwise previous/next
+- Page Up / Page Down — previous/next; Home / End — first/last
 - / / 0 — zoom in / out / reset (active Zoom)
 
 Image zoom uses unmodified keys only: / Ctrl and the other modified combos are left to the browser, so page zoom (WCAG 1.4.4 text resize) keeps working while the dialog is open.
 
-Focus is trapped in the dialog; closing restores focus to the opening Trigger. Native page pinch-zoom is blocked while Content is mounted so it does not fight `Lightbox.Zoom`.
+Focus is trapped in the dialog; closing restores focus to the opening Trigger, or wherever Root `finalFocus` sends it. Native page pinch-zoom is blocked while Content is mounted so it does not fight `Lightbox.Zoom`.
 
 ## Interaction matrix
 

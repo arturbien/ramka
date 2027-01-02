@@ -4,14 +4,12 @@ import * as React from 'react';
 
 import { LightboxContentCssVars } from './lightbox-css-vars';
 import { LightboxContentDataAttributes } from './lightbox-data-attributes';
+import { trackFlow, type LightboxPullToClose } from './lightbox-direction';
+import type { PullMode, PullTrack } from './pull-math';
 import { useLightboxContext } from './lightbox-context';
 import { useLightboxPortalContext } from './lightbox-portal';
 import { useLightboxZoomPublish } from './lightbox-zoom-context';
-import {
-  getPullRuntimeSync,
-  loadPullRuntime,
-  type PullRuntime,
-} from './lightbox-pull-loader';
+import { getPullRuntimeSync, loadPullRuntime, type PullRuntime } from './lightbox-pull-loader';
 import { inertWhen } from '../react-compat';
 import { useContentKeyboard } from './use-content-keyboard';
 import { getEmptyClickRuntimeSync, loadEmptyClickRuntime, type EmptyClickRuntime } from './lightbox-empty-click-loader';
@@ -52,9 +50,32 @@ const TABBABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+// Controls that refuse focus — disabled (incl. via a disabled `<fieldset>`),
+// hidden, or inside an `inert` (inactive) item. A guard handing off to one
+// would leave focus stuck on the guard.
+function canTakeFocus(el: HTMLElement): boolean {
+  if (el.matches(':disabled') || el.closest('[inert]')) return false;
+  if (typeof el.checkVisibility === 'function') {
+    // `checkVisibilityCSS` is the pre-2024 name of `visibilityProperty`
+    // (Chrome 105–120, Firefox 106–124).
+    return el.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true });
+  }
+  const visibility = getComputedStyle(el).visibility;
+  if (visibility === 'hidden' || visibility === 'collapse') return false;
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    if (getComputedStyle(node).display === 'none') return false;
+  }
+  return true;
+}
+
 function getTabbableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)).filter(
-    (el) => !el.hasAttribute('data-focus-guard'),
+    (el) =>
+      !el.hasAttribute('data-focus-guard') &&
+      // The selector matches natively focusable elements even when they opt
+      // out with `tabindex="-1"` (roving-tabindex thumbnails, for one).
+      el.tabIndex >= 0 &&
+      canTakeFocus(el),
   );
 }
 
@@ -81,14 +102,22 @@ interface LightboxContentProps extends React.ComponentPropsWithRef<'div'> {
   /** Dialog contents (close, slides/items, chrome). */
   children?: React.ReactNode;
   /**
-   * Enable pull-to-close on touch and trackpad wheel. Starts from anywhere in
-   * Stage (or Content when Stage is omitted), except interactive controls.
-   * Publishes `data-pulling`, `data-pull-snapping`, `data-pull-dismissing`, and
+   * Enable pull-to-close on touch and trackpad wheel, along the given axes.
+   * `true` pulls across the slides track: `'vertical'` in a horizontal
+   * gallery, `'horizontal'` in a vertical feed, so it works from any slide.
+   * An axis name pins that axis whatever the orientation; either way the
+   * pull closes in both directions. Starts from anywhere in Stage (or Content when
+   * Stage is omitted), except interactive controls. Along a `Lightbox.Slides`
+   * track a pull only starts as an overscroll past the first or last slide
+   * (never on `loop`; on a trackpad, only from a new swipe started at the
+   * edge), so swiping between slides never closes; across the track it starts
+   * anywhere. Publishes `data-pulling`,
+   * `data-pull-snapping`, `data-pull-dismissing`, and
    * `--lightbox-pull-progress` while active. The engine loads when Content
    * first mounts with this on — pass `false` to skip that download.
    * @default true
    */
-  pullToClose?: boolean;
+  pullToClose?: LightboxPullToClose;
   /**
    * Close on a primary click or tap in empty viewer space — the slide, Stage,
    * or letterbox around the media — not only on Content itself. Media,
@@ -126,8 +155,10 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       activeItemElementRef,
       destinationMorphElementRef,
       navigationLockedRef,
+      slidesViewportRef,
       baseId,
       dir,
+      orientation,
     } = useLightboxContext();
     const { keepMounted } = useLightboxPortalContext();
     // Present while open/animating, or parked closed when Portal.keepMounted.
@@ -183,8 +214,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       if (!mounted || parked) return;
       const el = contentRef.current;
       if (!el) return;
-      const hasName =
-        !!el.getAttribute('aria-label')?.trim() || !!el.getAttribute('aria-labelledby')?.trim();
+      const hasName = !!el.getAttribute('aria-label')?.trim() || !!el.getAttribute('aria-labelledby')?.trim();
       if (!hasName) {
         // eslint-disable-next-line no-console
         console.warn(
@@ -233,7 +263,15 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
 
     useNativePinchGuard(mounted);
 
-    // Pull-to-dismiss: drag the image vertically to close the lightbox.
+    // Pull-to-dismiss: drag the image to close the lightbox.
+    const pullMode: PullMode | null =
+      pullToClose === true ? (orientation === 'vertical' ? 'horizontal' : 'vertical') : pullToClose || null;
+    // Read by the pull when it locks; a ref so navigation never churns its listeners.
+    const pullTrackRef = React.useRef<PullTrack | null>(null);
+    const flow = trackFlow(orientation, dir);
+    useLayoutEffect(() => {
+      pullTrackRef.current = { flow, activeIndex, itemCount, loop };
+    }, [flow, activeIndex, itemCount, loop]);
     // The active slide's live zoom level comes from the Root-owned bridge; the
     // callback identity is stable (reads a ref) so the pull effect never churns.
     const getZoom = React.useCallback(() => activeZoomRef.current?.getZoom() ?? 1, [activeZoomRef]);
@@ -247,7 +285,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       () => cachedPull?.PullToDismiss ?? null,
     );
     React.useEffect(() => {
-      if (!pullToClose || PullRuntime) return;
+      if (!pullMode || PullRuntime) return;
       let cancelled = false;
       void loadPullRuntime().then(
         (runtime) => {
@@ -264,7 +302,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       return () => {
         cancelled = true;
       };
-    }, [pullToClose, PullRuntime]);
+    }, [pullMode, PullRuntime]);
 
     // Vertical touch drags that start on interactive chrome (Close / Prev /
     // Next / links / `[data-ramka-no-pull]`) are ignored by the pull gesture
@@ -287,7 +325,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
       loop,
       activeIndex,
       navigate,
-      dir,
+      flow,
       isScrollingRef: navigationLockedRef,
     });
 
@@ -424,17 +462,18 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
           ...(preparing || parked ? { visibility: 'hidden' as const } : null),
           ...(parked ? { pointerEvents: 'none' as const } : null),
         },
-        ...(open
-          ? { [LightboxContentDataAttributes.open]: '' }
-          : { [LightboxContentDataAttributes.closed]: '' }),
+        ...(open ? { [LightboxContentDataAttributes.open]: '' } : { [LightboxContentDataAttributes.closed]: '' }),
         onKeyDown: handleKeyDown,
         onPointerDown: handlePointerDown,
         onClick: handleClick,
         tabIndex: parked ? undefined : -1,
       } as React.ComponentPropsWithRef<'div'>,
-      // Identity marker is a separate merge so the enum key isn't checked as an
-      // excess property on the DetailedHTMLProps cast above.
-      { [LightboxContentDataAttributes.content]: '' } as React.ComponentPropsWithRef<'div'>,
+      // Enum-keyed attributes are a separate merge so they aren't checked as
+      // excess properties on the DetailedHTMLProps cast above.
+      {
+        [LightboxContentDataAttributes.content]: '',
+        [LightboxContentDataAttributes.orientation]: orientation,
+      } as React.ComponentPropsWithRef<'div'>,
       rest as React.ComponentPropsWithRef<'div'>,
     );
 
@@ -447,18 +486,15 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
             redirects synchronously — so screen readers only ever announce
             the redirect target. Radix ships the same guard shape. */}
         {!parked ? (
-          <span
-            tabIndex={0}
-            data-focus-guard=""
-            style={focusGuardStyle}
-            onFocus={handleBeforeGuardFocus}
-          />
+          <span tabIndex={0} data-focus-guard="" style={focusGuardStyle} onFocus={handleBeforeGuardFocus} />
         ) : null}
         <div ref={mergedRef} {...dialogProps}>
           {children}
         </div>
-        {pullToClose && mounted && PullRuntime ? (
+        {pullMode && mounted && PullRuntime ? (
           <PullRuntime
+            mode={pullMode}
+            trackRef={pullTrackRef}
             // Opening edge resets stale dismiss state (`data-pull-dismissing`,
             // pull progress vars) when a reopen lands while Content stayed
             // mounted through an interrupted close (Android VT close hold).
@@ -481,6 +517,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
             onClose={stableSetOpen}
             // Suppress the pull gesture while a Lightbox.Slides swipe/fling is running.
             isScrollingRef={navigationLockedRef}
+            slidesViewportRef={slidesViewportRef}
           />
         ) : null}
         {closeOnEmptyClick && mounted && EmptyClickRuntime ? (
@@ -494,12 +531,7 @@ const LightboxContent = React.forwardRef<HTMLDivElement, LightboxContentProps>(
           />
         ) : null}
         {!parked ? (
-          <span
-            tabIndex={0}
-            data-focus-guard=""
-            style={focusGuardStyle}
-            onFocus={handleAfterGuardFocus}
-          />
+          <span tabIndex={0} data-focus-guard="" style={focusGuardStyle} onFocus={handleAfterGuardFocus} />
         ) : null}
       </>
     );
